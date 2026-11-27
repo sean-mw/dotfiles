@@ -12,8 +12,8 @@ setopt sharehistory hist_ignore_all_dups hist_ignore_space
 autoload -Uz compinit && compinit
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
 
-# Keybindings
-bindkey -v
+# Keybindings (-e because EDITOR=nvim makes zsh default to vi mode)
+bindkey -e
 bindkey '^p' history-search-backward
 bindkey '^n' history-search-forward
 
