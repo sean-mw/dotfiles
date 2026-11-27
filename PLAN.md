@@ -16,7 +16,6 @@ dotfiles/
 ├── git/.gitconfig
 ├── git/.config/git/ignore
 ├── nvim/.config/nvim/{init.lua,nvim-pack-lock.json}
-├── wezterm/.wezterm.lua
 ├── rex/.config/rex/init.lua
 ├── (later) bootstrap.sh
 ├── (later) claude/plugins
@@ -25,7 +24,7 @@ dotfiles/
 ```
 
 Why per-package rather than `stow .`: each tool can be added, removed or tested on its own
-(`stow -D wezterm`), and the repo tree shows what's managed.
+(`stow -D nvim`), and the repo tree shows what's managed.
 
 Machine-specific or secret settings go in `~/.zshrc.local`, which is untracked.
 
@@ -46,7 +45,7 @@ Candidates from legacy, **not** carried over. Add each back only if missed:
 | zoxide (`cd` override), eza      | Do I actually reach for them?                          |
 | tmux, tpm, vim-tmux-navigator    | Replaced by Rex. Miss seamless nvim pane nav?          |
 | tmuxinator                       | Probably not. A Rex action could rebuild the layout    |
-| rest of wezterm config           | Theme is back (Catppuccin Mocha, built into wezterm, nvim). Needed for Shift+Enter in Claude Code? Font? |
+| wezterm                          | Replaced by Rex                                        |
 | nvim: telescope, lsp/mason, cmp, treesitter, etc. | Add one at a time via `vim.pack` (no lazy.nvim). Update with `:lua vim.pack.update()`, commit the lockfile |
 | node, go (Brewfile)              | Manage with `mise` instead of brew?                    |
 

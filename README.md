@@ -6,7 +6,7 @@ Minimal, rebuilt from scratch. See [PLAN.md](PLAN.md).
 git clone git@github.com:sean-mw/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 brew bundle
-stow zsh git nvim wezterm claude rex
+stow zsh git nvim claude rex
 ```
 
 Machine-specific settings go in `~/.zshrc.local` (untracked).
