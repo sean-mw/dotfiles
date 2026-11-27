@@ -18,6 +18,7 @@ dotfiles/
 ├── tmux/.tmux.conf
 ├── nvim/.config/nvim/{init.lua,nvim-pack-lock.json}
 ├── wezterm/.wezterm.lua
+├── rex/.config/rex/init.lua
 ├── (later) bootstrap.sh
 ├── (later) claude/plugins
 ├── claude/.claude/{CLAUDE.md,settings.json}
