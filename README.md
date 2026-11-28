@@ -11,4 +11,10 @@ brew bundle
 stow zsh git nvim claude rex
 ```
 
+Rex can't set themes from its config yet, so import it once by hand:
+Settings › Themes › Import Theme, then pick
+`~/.config/rex/themes/catppuccin-mocha.conf` as the dark theme. It's from
+[catppuccin/ghostty](https://github.com/catppuccin/ghostty) and matches
+nvim's built-in `catppuccin` colorscheme.
+
 Machine-specific settings go in `~/.zshrc.local` (untracked).
