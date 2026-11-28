@@ -34,6 +34,8 @@ fi
 
 rex hosts list | grep -q '^dev ' || rex server install ssh://lima-dev --label dev --yes
 ssh lima-dev "zsh -ic 'rex skill setup'"
+# So agents commit as this machine's identity, e.g. a work email
+[ ! -f ~/.gitconfig.local ] || scp -q ~/.gitconfig.local lima-dev:
 
 # The VM gets a token that can push code and open PRs, but can't change repo
 # settings or Actions workflows. GitHub has no API to create one

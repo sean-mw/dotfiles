@@ -31,7 +31,13 @@ Still by hand, once:
   [catppuccin/ghostty](https://github.com/catppuccin/ghostty) and matches
   nvim's built-in `catppuccin` colorscheme.
 
-Machine-specific settings go in `~/.zshrc.local` (untracked).
+Machine-specific settings go in `~/.zshrc.local` and `~/.gitconfig.local`
+(untracked). For a work machine, put the work email in `~/.gitconfig.local`
+before running setup, which copies it into the VM:
+
+```sh
+git config --file ~/.gitconfig.local user.email you@work.com
+```
 
 ## Sandbox VM
 
