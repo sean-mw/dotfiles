@@ -53,4 +53,26 @@ if ! ssh lima-dev gh auth status >/dev/null 2>&1; then
   printf '%s\n' "$token" | ssh lima-dev gh auth login --with-token
 fi
 
+# Phone access over Tailscale. On only re-enables it after an error, such as
+# the tailnet's HTTPS Certificates being off
+ssh lima-dev rex server tailscale on >/dev/null
+tailscale() { rex -S lima-dev server status | sed -n '/^tailscale:/,$p'; }
+if ! tailscale | grep -q 'https: https://'; then
+  for _ in $(seq 60); do
+    status=$(tailscale)
+    case $status in
+      *"https: https://"*) ssh -t lima-dev rex server tailscale pair; break ;;
+      *error:*) echo "$status" >&2; break ;;
+    esac
+    url=$(sed -n 's/^ *authenticate: //p' <<<"$status")
+    if [ -n "$url" ] && [ "$url" != "${opened:-}" ]; then
+      echo "Sign in to Tailscale for phone access. The QR to scan with Rex on the"
+      echo "phone shows once Tailscale issues the certificate, about a minute after."
+      open "$url"
+      opened=$url
+    fi
+    sleep 3
+  done
+fi
+
 echo "Done. Finish the by-hand steps in the README."
