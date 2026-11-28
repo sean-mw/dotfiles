@@ -2,6 +2,24 @@ vim.g.mapleader = " "
 
 vim.opt.clipboard = "unnamedplus"
 
+if vim.fn.has("mac") == 0 then
+  -- Copy to the Mac over OSC 52. Rex can't answer OSC 52 reads, so paste what this nvim last copied
+  local osc52, last = require("vim.ui.clipboard.osc52"), { {}, "v" }
+  local function copy(reg)
+    local send = osc52.copy(reg)
+    return function(lines, regtype)
+      last = { lines, regtype }
+      send(lines, regtype)
+    end
+  end
+  local function paste() return last end
+  vim.g.clipboard = {
+    name = "osc52",
+    copy = { ["+"] = copy("+"), ["*"] = copy("*") },
+    paste = { ["+"] = paste, ["*"] = paste },
+  }
+end
+
 -- nvim-tree replaces netrw
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
