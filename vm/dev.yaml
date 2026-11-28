@@ -76,3 +76,10 @@ provision:
       fetch https://claude.ai/install.sh /tmp/claude-install.sh
       bash /tmp/claude-install.sh
     fi
+
+    # Serve Rex over Tailscale so the phone can reach the VM. Only the
+    # tailnet owner's devices get in. rex server install sets up the unit itself
+    mkdir -p ~/.config/systemd/user/rex.service.d
+    printf '%s\n' '[Service]' 'ExecStart=' \
+      'ExecStart=%h/.local/bin/rex server run --log-format text --tailscale --tailscale-hostname lima-dev' \
+      > ~/.config/systemd/user/rex.service.d/tailscale.conf

@@ -21,6 +21,10 @@ Still by hand, once:
 - Rex › Settings › Remote Hosts › Add Remote Host, `ssh://lima-dev`. The app
   doesn't show hosts added from the CLI yet.
 - In the VM, run `claude` and `/login`.
+- For phone access, turn on HTTPS Certificates at
+  https://login.tailscale.com/admin/dns, sign in with the link from
+  `rex -S dev server status`, then scan the QR from `rex server tailscale pair`
+  run in the VM. Keep Remote Control off in the iOS app too.
 - Rex › Settings › Themes › Import Theme, then pick
   `~/.config/rex/themes/catppuccin-mocha.conf` as the dark theme. Rex can't
   set themes from its config yet. It's from
