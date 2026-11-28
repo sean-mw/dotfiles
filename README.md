@@ -4,10 +4,14 @@ My dotfiles for macOS, managed with GNU Stow.
 
 ## Install
 
+Needs [Homebrew](https://brew.sh) and Rex. Rex is an invite-only beta, so it
+isn't in the Brewfile yet.
+
 ```sh
-git clone git@github.com:sean-mw/dotfiles.git ~/dotfiles
+git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 brew bundle
+# If existing files block stow, add --adopt, then git checkout . to keep the repo's versions
 stow zsh git nvim rex
 # Claude Code writes history and synced skills into ~/.claude, so link files, not folders
 stow --no-folding claude
