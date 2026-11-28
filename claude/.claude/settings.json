@@ -5,6 +5,9 @@
     "enabled": true
   },
   "autoMemoryEnabled": false,
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
+  },
   "statusLine": {
     "type": "command",
     "command": "sh ~/.claude/statusline.sh",
