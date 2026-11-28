@@ -1,6 +1,8 @@
 # dotfiles
 
-Minimal, rebuilt from scratch.
+My dotfiles for macOS, managed with GNU Stow.
+
+## Install
 
 ```sh
 git clone git@github.com:sean-mw/dotfiles.git ~/dotfiles
