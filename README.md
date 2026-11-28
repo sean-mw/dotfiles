@@ -75,9 +75,10 @@ connected host drive that device.
 ### Lima
 
 `hosts/lima/create.sh` makes a VM (`hosts/lima/vm.yaml`) that can't see the
-Mac's files or localhost, and is reachable as `lima-NAME`. To rebuild it,
-run `hosts/lima/delete.sh NAME`, then `create.sh` again. It gets a new Rex identity, so add it in the
-app again. Per-Mac memory or cpus go in `~/.lima/_config/override.yaml`.
+Mac's files or localhost, and is reachable as `lima-NAME`. To rebuild it, run
+`hosts/lima/delete.sh NAME`, then `create.sh` again. It gets a new Rex
+identity, so add it in the app again. Per-Mac memory or cpus go in
+`~/.lima/_config/override.yaml`.
 
 Another kind of host gets its own folder in `hosts/`, with a `create.sh`
 that ends by running `agent.sh`. A machine you already have needs only
@@ -85,13 +86,19 @@ that ends by running `agent.sh`. A machine you already have needs only
 
 ## Phone
 
-Run it on the Mac. `phone.sh` alone serves the Mac itself, and `phone.sh
-HOST` serves an agent box. It opens the Tailscale sign-in and shows a QR to scan
-with Rex on the phone. On a new tailnet it first reports that HTTPS
-Certificates are off. Turn them on at https://login.tailscale.com/admin/dns and
-rerun. Only your own tailnet devices get in. Serving the Mac lets the phone
-open shells on it, with everything they can reach. That is separate from
-Rex's Remote Control setting, which stays off.
+Run `phone.sh` on the Mac. Alone it serves the Mac itself, and `phone.sh
+HOST` serves an agent box. It opens the Tailscale sign-in and shows a QR to
+scan with Rex on the phone. On a new tailnet it first reports that HTTPS
+Certificates are off. Turn them on at https://login.tailscale.com/admin/dns
+and rerun.
+
+Only your own tailnet devices get in. Serving the Mac lets the phone open
+shells on it, with everything they can reach. That is separate from Rex's
+Remote Control setting, which stays off.
+
+To restart the Mac's Rex server, run `rex server stop && rex server start`
+in a terminal outside Rex, then quit and reopen the app. To remove a host on
+the phone, use the command palette › Remove Host.
 
 ## Theme
 

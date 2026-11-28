@@ -34,4 +34,7 @@ if ! git config --global --includes user.email >/dev/null; then
 fi
 
 command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
+# The Mac app only puts rex on PATH inside its own terminals
+mac_rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+if [ -x "$mac_rex" ]; then ln -sf "$mac_rex" ~/.local/bin/rex; fi
 if command -v rex >/dev/null; then rex skill setup; fi

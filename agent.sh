@@ -40,7 +40,7 @@ if ! ssh "$host" gh auth status >/dev/null 2>&1; then
   echo
   [ -n "$token" ] || { echo "No token pasted. Rerun to try again." >&2; exit 1; }
   printf '%s\n' "$token" | ssh "$host" gh auth login --with-token
-  echo "Revoke this host's old tokens at https://github.com/settings/personal-access-tokens"
+  echo "If this replaces a token from an earlier $host, revoke that one at https://github.com/settings/personal-access-tokens"
 fi
 # Every run, since copying .gitconfig.local above replaces it. Not gh auth
 # setup-git, which would write into the repo through the ~/.gitconfig link
