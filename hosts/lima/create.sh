@@ -13,8 +13,8 @@ include='Include ~/.lima/*/ssh.config'
 mkdir -p ~/.ssh
 touch ~/.ssh/config
 grep -qxF "$include" ~/.ssh/config || printf '%s\n%s\n' "$include" "$(cat ~/.ssh/config)" > ~/.ssh/config
-# Lima's shared ssh connection opened before provisioning switched to zsh,
-# and sessions reusing it get bash
+# Lima reuses one ssh connection, opened while the shell was still bash.
+# Close it so the next ssh logs in fresh and gets zsh
 ssh -O exit "lima-$name" 2>/dev/null || true
 
 exec ../../agent.sh "lima-$name"
