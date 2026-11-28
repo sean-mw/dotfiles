@@ -27,6 +27,9 @@ include='Include ~/.lima/*/ssh.config'
 mkdir -p ~/.ssh
 touch ~/.ssh/config
 grep -qxF "$include" ~/.ssh/config || printf '%s\n%s\n' "$include" "$(cat ~/.ssh/config)" > ~/.ssh/config
+# Lima's shared ssh connection opened before provisioning switched to zsh, and
+# sessions reusing it get bash, which lacks the PATH from .zshenv
+ssh -O exit lima-dev 2>/dev/null || true
 
 # Rerunning installs the current Rex in the VM
 rex server install ssh://lima-dev --yes
