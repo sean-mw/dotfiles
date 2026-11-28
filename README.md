@@ -8,8 +8,9 @@ box where agents run unattended.
 |---|---|---|
 | `install.sh` | on any machine | Homebrew, the Brewfile, stows `home/`, Claude Code, git identity |
 | `agent.sh HOST` | against an ssh host | makes HOST an agent box, see below |
-| `phone.sh [HOST]` | on this machine or HOST | Rex on your phone over Tailscale |
+| `phone.sh [HOST]` | on the Mac | Rex on your phone over Tailscale, for the Mac or HOST |
 | `hosts/lima/create.sh [NAME]` | on a Mac | creates a Lima VM, then runs `agent.sh lima-NAME` |
+| `hosts/lima/delete.sh NAME` | on a Mac | deletes it |
 
 All of them are safe to rerun.
 
@@ -23,7 +24,10 @@ git clone <your fork> ~/dotfiles
 ```
 
 It asks for your git name and email the first time. Rerun it after pulling.
-Anything that blocks stow is reported. Move it out of the way and rerun.
+Homebrew's next steps about PATH can be skipped, since `.zshenv` does that.
+Stow reports any existing file in the way, such as an old `~/.zshenv`. Move
+its contents into the matching `.local` file below, or `~/.zshrc.local` for
+zsh, and rerun.
 
 ## Per-machine config
 
@@ -72,7 +76,7 @@ connected host drive that device.
 
 `hosts/lima/create.sh` makes a VM (`hosts/lima/vm.yaml`) that can't see the
 Mac's files or localhost, and is reachable as `lima-NAME`. To rebuild it,
-`limactl delete NAME` and rerun. It gets a new Rex identity, so add it in the
+run `hosts/lima/delete.sh NAME`, then `create.sh` again. It gets a new Rex identity, so add it in the
 app again. Per-Mac memory or cpus go in `~/.lima/_config/override.yaml`.
 
 Another kind of host gets its own folder in `hosts/`, with a `create.sh`
@@ -81,12 +85,13 @@ that ends by running `agent.sh`. A machine you already have needs only
 
 ## Phone
 
-`phone.sh` serves Rex on this machine over Tailscale, and `phone.sh HOST`
-does it on an agent box. It opens the Tailscale sign-in and shows a QR to scan
+Run it on the Mac. `phone.sh` alone serves the Mac itself, and `phone.sh
+HOST` serves an agent box. It opens the Tailscale sign-in and shows a QR to scan
 with Rex on the phone. On a new tailnet it first reports that HTTPS
 Certificates are off. Turn them on at https://login.tailscale.com/admin/dns and
-rerun. Only your tailnet's devices get in, but serving a Mac lets the phone
-reach everything on it.
+rerun. Only your own tailnet devices get in. Serving the Mac lets the phone
+open shells on it, with everything they can reach. That is separate from
+Rex's Remote Control setting, which stays off.
 
 ## Theme
 

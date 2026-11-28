@@ -54,4 +54,8 @@ ssh "$host" 'sudo mkdir -p /etc/claude-code && sudo tee /etc/claude-code/managed
 }
 EOF
 
-echo "Done. If new: add ssh://$host in Rex › Settings › Remote Hosts, then run claude and /login there."
+cat <<EOF
+Done. On a new host, also:
+- Add ssh://$host in Rex › Settings › Remote Hosts, to open it from the app
+- Run claude there and /login, before agents can run
+EOF
