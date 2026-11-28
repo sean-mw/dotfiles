@@ -4,8 +4,8 @@ minimumLimaVersion: 2.3.0
 base:
 - template:_images/debian-13
 
+# vz is the default, but hostLoopback below needs it
 vmType: vz
-cpus: 4
 memory: 6GiB
 
 # Nothing from the Mac is visible, and the Mac's localhost is unreachable
@@ -62,14 +62,16 @@ provision:
       NONINTERACTIVE=1 bash /tmp/brew-install.sh
     fi
     eval "$($brew shellenv)"
-    [ -f ~/.zshrc.local ] || echo "eval \"\$($brew shellenv)\"" > ~/.zshrc.local
+    # .zshenv so commands run over ssh find brew and rex too
+    printf '%s\n' "eval \"\$($brew shellenv)\"" 'path=(~/.local/bin $path)' > ~/.zshenv
 
     [ -d ~/dotfiles ] || git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
-    brew bundle --file ~/dotfiles/Brewfile
+    # No upgrades at boot, so boot time and tool versions stay predictable
+    HOMEBREW_NO_AUTO_UPDATE=1 brew bundle --no-upgrade --file ~/dotfiles/Brewfile
     cd ~/dotfiles
     stow git nvim rex
     stow --no-folding claude
-    # Lima appends to .zshrc on every boot, so source ours instead of linking it
+    # Lima writes into .zshrc, so source ours instead of linking it
     grep -q dotfiles/zsh ~/.zshrc || echo 'source ~/dotfiles/zsh/.zshrc' >> ~/.zshrc
 
     if [ ! -x ~/.local/bin/claude ]; then
@@ -81,5 +83,5 @@ provision:
     # tailnet owner's devices get in. rex server install sets up the unit itself
     mkdir -p ~/.config/systemd/user/rex.service.d
     printf '%s\n' '[Service]' 'ExecStart=' \
-      'ExecStart=%h/.local/bin/rex server run --log-format text --tailscale --tailscale-hostname lima-dev' \
+      'ExecStart=%h/.local/bin/rex server run --tailscale --tailscale-hostname lima-dev' \
       > ~/.config/systemd/user/rex.service.d/tailscale.conf

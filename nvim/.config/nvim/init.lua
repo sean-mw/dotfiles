@@ -1,23 +1,17 @@
 vim.g.mapleader = " "
 
-vim.opt.clipboard = "unnamedplus"
-
-if vim.fn.has("mac") == 0 then
-  -- Copy to the Mac over OSC 52. Rex can't answer OSC 52 reads, so paste what this nvim last copied
-  local osc52, last = require("vim.ui.clipboard.osc52"), { {}, "v" }
-  local function copy(reg)
-    local send = osc52.copy(reg)
-    return function(lines, regtype)
-      last = { lines, regtype }
-      send(lines, regtype)
-    end
-  end
-  local function paste() return last end
-  vim.g.clipboard = {
-    name = "osc52",
-    copy = { ["+"] = copy("+"), ["*"] = copy("*") },
-    paste = { ["+"] = paste, ["*"] = paste },
-  }
+if vim.fn.has("mac") == 1 then
+  vim.opt.clipboard = "unnamedplus"
+else
+  -- Rex can't answer OSC 52 reads, so send yanks to the Mac and paste from nvim's own registers
+  local copy = require("vim.ui.clipboard.osc52").copy("+")
+  vim.api.nvim_create_autocmd("TextYankPost", {
+    callback = function()
+      if vim.v.event.operator == "y" and vim.v.event.regname == "" then
+        copy(vim.v.event.regcontents)
+      end
+    end,
+  })
 end
 
 -- nvim-tree replaces netrw
