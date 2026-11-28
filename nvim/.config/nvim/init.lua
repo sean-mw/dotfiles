@@ -23,7 +23,15 @@ require("nvim-tree").setup({
 vim.keymap.set("n", "<leader>ee", "<cmd>NvimTreeToggle<CR>", { desc = "Toggle file explorer" })
 vim.keymap.set("n", "<leader>ef", "<cmd>NvimTreeFindFileToggle<CR>", { desc = "Toggle file explorer on current file" })
 vim.keymap.set("n", "<leader>ec", "<cmd>NvimTreeCollapse<CR>", { desc = "Collapse file explorer" })
-vim.keymap.set("n", "<leader>er", "<cmd>NvimTreeRefresh<CR>", { desc = "Refresh file explorer" })
 
--- Theme (built into nvim 0.12, no plugin)
+-- LSP: servers come from the Brewfile, nvim-lspconfig only supplies their defaults
+vim.pack.add({ "https://github.com/neovim/nvim-lspconfig" })
+
+-- tsc is TypeScript 7's built-in server, so no typescript-language-server
+vim.lsp.enable({ "lua_ls", "tsc", "basedpyright", "bashls", "jsonls", "yamlls" })
+
+vim.opt.completeopt = { "menuone", "noselect", "popup" }
+vim.o.autocomplete = true
+vim.opt.complete:append("o") -- include LSP suggestions
+
 vim.cmd.colorscheme("catppuccin")
