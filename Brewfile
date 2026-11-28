@@ -1,7 +1,5 @@
-brew "git"
 brew "stow"
 brew "neovim"
-brew "jq"
 brew "lua-language-server"
 brew "typescript"
 brew "basedpyright"
