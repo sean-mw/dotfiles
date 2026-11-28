@@ -1,58 +1,95 @@
 # dotfiles
 
-My dotfiles for macOS, managed with GNU Stow.
+Shell, git, Neovim, Rex and Claude Code config for macOS
+and Linux, managed with GNU Stow. Optional scripts turn any ssh host into a
+box where agents run unattended.
+
+| Script | Runs | Does |
+|---|---|---|
+| `install.sh` | on any machine | Homebrew, the Brewfile, stows `home/`, Claude Code, git identity |
+| `agent.sh HOST` | against an ssh host | makes HOST an agent box, see below |
+| `phone.sh [HOST]` | on this machine or HOST | Rex on your phone over Tailscale |
+| `hosts/lima/create.sh [NAME]` | on a Mac | creates a Lima VM, then runs `agent.sh lima-NAME` |
+
+All of them are safe to rerun.
 
 ## Install
 
-Needs [Homebrew](https://brew.sh) and Rex. Rex is an invite-only beta, so it
-isn't in the Brewfile yet.
+Fork this repo, then:
 
 ```sh
-git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
-~/dotfiles/setup.sh
+git clone <your fork> ~/dotfiles
+~/dotfiles/install.sh
 ```
 
-It stows everything, builds the agent VM and logs the VM in to GitHub.
-Rerun it after Rex upgrades. If existing files block stow, run
-`stow --adopt <package>`, then `git checkout .` to keep the repo's versions.
+It asks for your git name and email the first time. Rerun it after pulling.
+Anything that blocks stow is reported. Move it out of the way and rerun.
 
-Still by hand, once:
+## Per-machine config
 
-- Rex › Settings › Remote Hosts › Add Remote Host, `ssh://lima-dev`. The app
+The repo holds what every machine shares. Anything only one machine needs goes
+in an untracked file next to the shared one, which loads it last:
+
+- `~/.zshrc.local`
+- `~/.gitconfig.local`, which also holds the git identity
+- `~/.Brewfile.local`, in Brewfile syntax
+
+These hold config, never secrets. Keep those in a password manager.
+`agent.sh` copies them to its host, so guard anything that only works on the
+Mac: `[[ $OSTYPE == darwin* ]]` in zsh, `if OS.mac?` in a Brewfile, and in
+git a separate file loaded only under `/Users`:
+
+```ini
+[includeIf "gitdir:/Users/"]
+	path = ~/.gitconfig.mac
+```
+
+## Agent boxes
+
+`agent.sh HOST` sets up any ssh host with git, curl and zsh as its login
+shell. It clones your fork there, copies the `.local` files, runs
+`install.sh`, installs the Rex server and asks for a GitHub token. Claude runs
+there with no permission prompts and can install or run anything, so use a
+host you could wipe.
+
+The token can push and open PRs on the repos of one account or org. It can't
+change repo settings or Actions workflows, so it can't lift branch protection.
+Anything it can push to without protection it can still overwrite. If you'd
+rather use your own account, run `gh auth login` on the host first and
+`agent.sh` skips the token.
+
+Then, once per host:
+
+- Rex › Settings › Remote Hosts › Add Remote Host, `ssh://HOST`. The app
   doesn't show hosts added from the CLI yet.
-- In the VM, run `claude` and `/login`.
-- For phone access, setup opens the Tailscale sign-in and shows a QR to scan
-  with Rex on the phone. On a new tailnet it first reports that HTTPS
-  Certificates are off. Turn them on at https://login.tailscale.com/admin/dns
-  and rerun setup.
-- Rex › Settings › Themes › Import Theme, then pick
-  `~/.config/rex/themes/catppuccin-mocha.conf` as the dark theme. Rex can't
-  set themes from its config yet. It's from
-  [catppuccin/ghostty](https://github.com/catppuccin/ghostty) and matches
-  nvim's built-in `catppuccin` colorscheme.
+- On the host, run `claude` and `/login`, using the account that matches the
+  machine.
 
-Machine-specific settings go in `~/.zshrc.local` and `~/.gitconfig.local`
-(untracked). For a work machine, put the work email in `~/.gitconfig.local`
-before running setup, which copies it into the VM:
+Keep Remote Control off in Rex on the Mac and the phone, since it lets a
+connected host drive that device.
 
-```sh
-git config --file ~/.gitconfig.local user.email you@work.com
-```
+### Lima
 
-## Agent VM
+`hosts/lima/create.sh` makes a VM (`hosts/lima/vm.yaml`) that can't see the
+Mac's files or localhost, and is reachable as `lima-NAME`. To rebuild it,
+`limactl delete NAME` and rerun. It gets a new Rex identity, so add it in the
+app again. Per-Mac memory or cpus go in `~/.lima/_config/override.yaml`.
 
-Agents run unattended in a [Lima](https://lima-vm.io) VM (`vm/dev.yaml`) that
-can't see the Mac's files or localhost. Rex on the Mac connects to it over
-ssh. Inside, Claude runs with no permission prompts and can install or run
-anything, so the worst an agent can do is wreck the VM, which setup rebuilds.
+Another kind of host gets its own folder in `hosts/`, with a `create.sh`
+that ends by running `agent.sh`. A machine you already have needs only
+`agent.sh`.
 
-The VM's GitHub token can push code and open PRs on all your repos, but can't
-change settings or Actions workflows, so it can't lift a repo's branch
-protection. Keep Remote Control off in Rex on the Mac and the phone, since it
-lets a connected host drive that device.
+## Phone
 
-Provisioning reruns on every boot from the VM's own dotfiles clone, so
-`git pull` there and `limactl restart dev` pick up Brewfile and dotfile
-changes. Edits to `vm/dev.yaml` need a new VM (`limactl delete dev`, then
-rerun setup), which gets a new Rex identity and has to be added to the app
-again.
+`phone.sh` serves Rex on this machine over Tailscale, and `phone.sh HOST`
+does it on an agent box. It opens the Tailscale sign-in and shows a QR to scan
+with Rex on the phone. On a new tailnet it first reports that HTTPS
+Certificates are off. Turn them on at https://login.tailscale.com/admin/dns and
+rerun. Only your tailnet's devices get in, but serving a Mac lets the phone
+reach everything on it.
+
+## Theme
+
+Rex › Settings › Themes › Import Theme, then pick
+`~/.config/rex/themes/catppuccin-mocha.conf` as the dark theme. Rex can't set
+themes from its config yet. It matches nvim's built-in `catppuccin`.
