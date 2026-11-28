@@ -17,8 +17,9 @@ done
 url=$(git remote get-url origin | sed 's#^git@github.com:#https://github.com/#')
 # Clone this checkout's branch so it can be tried on a host. Push it first
 branch=$(git branch --show-current)
+# The pull stops rather than lose changes an agent left there
 # shellcheck disable=SC2029
-ssh "$host" "[ -d ~/dotfiles ] || git clone -b $(printf %q "$branch") $(printf %q "$url") ~/dotfiles"
+ssh "$host" "if [ -d ~/dotfiles ]; then git -C ~/dotfiles pull --ff-only; else git clone -b $(printf %q "$branch") $(printf %q "$url") ~/dotfiles; fi"
 # Before install.sh, so its rex skill setup finds rex
 rex server install "ssh://$host" --yes
 # shellcheck disable=SC2088
