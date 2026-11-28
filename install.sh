@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 PATH=~/.local/bin:$PATH
 
 if ! command -v brew >/dev/null; then
+  # The installer never asks for a sudo password when non-interactive
+  sudo -v
   NONINTERACTIVE=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 fi
 for brew in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
@@ -17,9 +19,11 @@ brew bundle
 line="source $PWD/zsh/zshrc"
 grep -qxF "$line" ~/.zshrc 2>/dev/null || echo "$line" >> ~/.zshrc
 
-# A .gitconfig from before these dotfiles becomes this machine's local config
-if [ -f ~/.gitconfig ] && [ ! -L ~/.gitconfig ] && [ ! -e ~/.gitconfig.local ]; then
-  mv ~/.gitconfig ~/.gitconfig.local
+# A .gitconfig from before these dotfiles, or from a tool like gh, joins this
+# machine's local config
+if [ -f ~/.gitconfig ] && [ ! -L ~/.gitconfig ]; then
+  cat ~/.gitconfig >> ~/.gitconfig.local
+  rm ~/.gitconfig
 fi
 # Real directories, so stow links what's inside them and tools writing there
 # don't write into the repo
