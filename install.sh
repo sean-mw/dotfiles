@@ -2,6 +2,7 @@
 # Applies these dotfiles to this machine, macOS or Linux. Safe to rerun.
 set -eu
 cd "$(dirname "$0")"
+# claude and rex land here, and bash doesn't read .zshenv
 PATH=~/.local/bin:$PATH
 
 if ! command -v brew >/dev/null; then
@@ -36,5 +37,5 @@ fi
 command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
 # The Mac app only puts rex on PATH inside its own terminals
 mac_rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
-if [ -x "$mac_rex" ]; then ln -sf "$mac_rex" ~/.local/bin/rex; fi
+if [ -x "$mac_rex" ]; then mkdir -p ~/.local/bin && ln -sf "$mac_rex" ~/.local/bin/rex; fi
 if command -v rex >/dev/null; then rex skill setup; fi

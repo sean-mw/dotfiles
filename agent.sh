@@ -13,9 +13,9 @@ for f in .zshrc.local .gitconfig.local .Brewfile.local; do
   [ -f ~/$f ] && scp -q ~/$f "$host:$f"
 done
 
-# https because the host has no ssh keys. Private forks need gh auth login on the host first
+# https because the host has no ssh keys. A private repo needs gh auth login on the host first
 url=$(git remote get-url origin | sed 's#^git@github.com:#https://github.com/#')
-# This checkout's branch, which has to be pushed, so a branch can be tried on a host
+# Clone this checkout's branch so it can be tried on a host. Push it first
 branch=$(git branch --show-current)
 # shellcheck disable=SC2029
 ssh "$host" "[ -d ~/dotfiles ] || git clone -b $(printf %q "$branch") $(printf %q "$url") ~/dotfiles"
@@ -25,7 +25,7 @@ rex server install "ssh://$host" --yes
 ssh -t "$host" '~/dotfiles/install.sh'
 
 # The token can push and open PRs, but can't change repo settings or Actions
-# workflows. GitHub has no API to create one
+# workflows. GitHub has no API to create one, so it's made in the browser
 if ! ssh "$host" gh auth status >/dev/null 2>&1; then
   owner=$(sed -E 's#.*github.com[:/]([^/]+)/.*#\1#' <<<"$url")
   read -rp "GitHub account or org whose repos agents work on [$owner]: " input

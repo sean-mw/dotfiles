@@ -15,10 +15,11 @@ else
 fi
 
 mac=$(hostname -s | tr '[:upper:]' '[:lower:]')
-# This machine gets the name Rex on macOS gives itself on restart, so a restart
-# doesn't rename it and break the phone's pairing. A host gets this machine's
-# name too, since each Mac can have a lima-dev
+# Without HOST, use the name Rex on macOS gives itself on restart, so a restart
+# doesn't rename the node and break the phone's pairing. A host's name includes
+# this Mac's, since each Mac can have a lima-dev
 if [ -n "$host" ]; then ts_name="$host-$mac"; else ts_name="$mac-rex"; fi
+# DNS label limit
 ts_name=${ts_name:0:63}
 # tailscale on lasts until the server restarts. On systemd hosts this makes it stick
 on sh -s "$ts_name" <<'EOF'
@@ -30,14 +31,14 @@ printf '%s\n' '[Service]' 'ExecStart=' \
 systemctl --user daemon-reload
 EOF
 
-# Also re-enables it after an error, such as the tailnet's HTTPS Certificates being off
+# Rerunning also recovers from an error, such as the tailnet's HTTPS Certificates being off
 on rex server tailscale on --hostname "$ts_name" >/dev/null
 status() { "${rex[@]}" server status | sed -n '/^tailscale:/,$p'; }
 for _ in $(seq 60); do
   s=$(status)
   case $s in
     *"https: https://"*)
-      # --hostname above only names a node that call started
+      # --hostname above only names a new node, so rename an existing one
       on rex server tailscale rename "$ts_name" >/dev/null
       on_tty rex server tailscale pair
       exit 0 ;;
