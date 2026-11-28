@@ -1,19 +1,8 @@
 {
-  "model": "opus",
-  "effortLevel": "medium",
-  "voice": {
-    "enabled": true
-  },
-  "autoMemoryEnabled": false,
-  "theme": "auto",
   "env": {
     "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
   },
-  "statusLine": {
-    "type": "command",
-    "command": "sh ~/.claude/statusline.sh",
-    "refreshInterval": 60
-  },
+  "model": "opus",
   "hooks": {
     "SessionStart": [
       {
@@ -26,5 +15,16 @@
         ]
       }
     ]
-  }
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "sh ~/.claude/statusline.sh",
+    "refreshInterval": 60
+  },
+  "effortLevel": "medium",
+  "voice": {
+    "enabled": true
+  },
+  "autoMemoryEnabled": false,
+  "theme": "auto"
 }
