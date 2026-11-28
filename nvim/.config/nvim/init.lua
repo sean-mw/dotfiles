@@ -32,7 +32,7 @@ vim.lsp.enable({ "lua_ls", "tsc", "basedpyright", "bashls", "jsonls", "yamlls" }
 
 vim.keymap.set("n", "<leader>d", vim.diagnostic.open_float, { desc = "Show diagnostic under cursor" })
 
-vim.opt.completeopt ={ "menuone", "noselect", "popup" }
+vim.opt.completeopt = { "menuone", "noselect", "popup" }
 vim.o.autocomplete = true
 vim.opt.complete:append("o") -- include LSP suggestions
 
