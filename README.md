@@ -1,6 +1,6 @@
 # dotfiles
 
-Minimal, rebuilt from scratch. See [PLAN.md](PLAN.md).
+Minimal, rebuilt from scratch.
 
 ```sh
 git clone git@github.com:sean-mw/dotfiles.git ~/dotfiles
