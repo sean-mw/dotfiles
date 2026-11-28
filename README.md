@@ -8,7 +8,9 @@ My dotfiles for macOS, managed with GNU Stow.
 git clone git@github.com:sean-mw/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 brew bundle
-stow zsh git nvim claude rex
+stow zsh git nvim rex
+# Claude Code writes history and synced skills into ~/.claude, so link files, not folders
+stow --no-folding claude
 ```
 
 Rex can't set themes from its config yet, so import it once by hand:
