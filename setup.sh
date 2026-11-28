@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up this Mac and the sandbox VM. Safe to rerun.
+# Sets up this Mac and the agent VM. Safe to rerun.
 set -eu
 cd "$(dirname "$0")"
 
@@ -11,7 +11,7 @@ stow zsh git nvim rex
 stow --no-folding claude
 rex skill setup
 
-# Sandbox VM
+# Agent VM
 limactl list -q | grep -qx dev || limactl create --name dev --tty=false vm/dev.yaml
 limactl start dev --tty=false
 # limactl start reports READY even when provisioning failed
@@ -43,7 +43,7 @@ if ! ssh lima-dev gh auth status >/dev/null 2>&1; then
   echo "Creating a GitHub token for the VM. Choose All repositories, then Generate."
   # Per Mac so one can be revoked alone, dated because names must be unique. Max 40 chars
   name="lima-dev-$(scutil --get LocalHostName | cut -c1-22)-$(date +%Y%m%d)"
-  open "https://github.com/settings/personal-access-tokens/new?name=$name&description=Sandbox+VM+agents&expires_in=none&contents=write&pull_requests=write"
+  open "https://github.com/settings/personal-access-tokens/new?name=$name&description=Agent+VM&expires_in=none&contents=write&pull_requests=write"
   read -rsp 'Paste the token: ' token
   echo
   [ -n "$token" ] || { echo "No token pasted. Rerun to try again." >&2; exit 1; }

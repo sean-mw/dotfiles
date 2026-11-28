@@ -1,4 +1,4 @@
-# Sandbox VM for agents. Reached from Rex over ssh, see README.
+# VM where agents run unrestricted, away from the Mac. Reached from Rex over ssh, see README.
 minimumLimaVersion: 2.3.0
 
 base:
@@ -24,30 +24,19 @@ provision:
     set -eux -o pipefail
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    # bubblewrap, socat and ripgrep are what Claude Code's sandbox needs on Linux
-    apt-get install -y build-essential curl git zsh bubblewrap socat ripgrep
+    apt-get install -y build-essential curl git zsh ripgrep
     chsh -s /usr/bin/zsh "{{.User}}"
     # System-wide so the stowed .gitconfig stays untouched
     git config --system credential.https://github.com.helper '!/home/linuxbrew/.linuxbrew/bin/gh auth git-credential'
 
-# Claude's sandbox, enforced so a repo's settings can't loosen it
+# The VM is the boundary, so Claude runs without prompts here. Managed so the
+# Mac's Claude, which shares the stowed settings.json, stays as it is
 - mode: data
   path: /etc/claude-code/managed-settings.json
   content: |
     {
-      "sandbox": {
-        "enabled": true,
-        "failIfUnavailable": true,
-        "autoAllowBashIfSandboxed": true,
-        "allowUnsandboxedCommands": false,
-        "network": {
-          "allowManagedDomainsOnly": true,
-          "allowedDomains": [
-            "github.com", "*.github.com", "*.githubusercontent.com",
-            "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"
-          ]
-        }
-      }
+      "permissions": { "defaultMode": "bypassPermissions" },
+      "skipDangerousModePermissionPrompt": true
     }
 
 - mode: user

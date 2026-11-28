@@ -12,7 +12,7 @@ git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
 ~/dotfiles/setup.sh
 ```
 
-It stows everything, builds the sandbox VM and logs the VM in to GitHub.
+It stows everything, builds the agent VM and logs the VM in to GitHub.
 Rerun it after Rex upgrades. If existing files block stow, run
 `stow --adopt <package>`, then `git checkout .` to keep the repo's versions.
 
@@ -39,12 +39,12 @@ before running setup, which copies it into the VM:
 git config --file ~/.gitconfig.local user.email you@work.com
 ```
 
-## Sandbox VM
+## Agent VM
 
 Agents run unattended in a [Lima](https://lima-vm.io) VM (`vm/dev.yaml`) that
 can't see the Mac's files or localhost. Rex on the Mac connects to it over
-ssh. Inside, Claude's sandbox is enforced by
-`/etc/claude-code/managed-settings.json`.
+ssh. Inside, Claude runs with no permission prompts and can install or run
+anything, so the worst an agent can do is wreck the VM, which setup rebuilds.
 
 The VM's GitHub token can push code and open PRs on all your repos, but can't
 change settings or Actions workflows, so it can't lift a repo's branch
