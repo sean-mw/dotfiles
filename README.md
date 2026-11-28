@@ -9,20 +9,40 @@ isn't in the Brewfile yet.
 
 ```sh
 git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
-cd ~/dotfiles
-brew bundle
-# If existing files block stow, add --adopt, then git checkout . to keep the repo's versions
-stow zsh git nvim rex
-# Claude Code writes history and synced skills into ~/.claude, so link files, not folders
-stow --no-folding claude
-# Teach agents (Claude Code, Pi) to use Rex. Rerun after Rex upgrades
-rex skill setup
+~/dotfiles/setup.sh
 ```
 
-Rex can't set themes from its config yet, so import it once by hand:
-Settings › Themes › Import Theme, then pick
-`~/.config/rex/themes/catppuccin-mocha.conf` as the dark theme. It's from
-[catppuccin/ghostty](https://github.com/catppuccin/ghostty) and matches
-nvim's built-in `catppuccin` colorscheme.
+It stows everything, builds the sandbox VM and logs the VM in to GitHub.
+Rerun it after Rex upgrades. If existing files block stow, run
+`stow --adopt <package>`, then `git checkout .` to keep the repo's versions.
+
+Still by hand, once:
+
+- Rex › Settings › Remote Hosts › Add Remote Host, `ssh://lima-dev`. The app
+  doesn't show hosts added from the CLI yet.
+- In the VM, run `claude` and `/login`.
+- Rex › Settings › Themes › Import Theme, then pick
+  `~/.config/rex/themes/catppuccin-mocha.conf` as the dark theme. Rex can't
+  set themes from its config yet. It's from
+  [catppuccin/ghostty](https://github.com/catppuccin/ghostty) and matches
+  nvim's built-in `catppuccin` colorscheme.
 
 Machine-specific settings go in `~/.zshrc.local` (untracked).
+
+## Sandbox VM
+
+Agents run unattended in a [Lima](https://lima-vm.io) VM (`vm/dev.yaml`) that
+can't see the Mac's files or localhost. Rex on the Mac connects to it over
+ssh. Inside, the same dotfiles are stowed and Claude's sandbox is enforced by
+`/etc/claude-code/managed-settings.json`.
+
+The VM's GitHub token can push code and open PRs on all your repos, but can't
+change settings or Actions workflows, so it can't lift a repo's branch
+protection. Keep Rex's Remote Control off, since it lets a connected host
+drive the Mac.
+
+Provisioning reruns on every boot from the VM's own dotfiles clone, so
+`git pull` there and `limactl restart dev` pick up Brewfile and dotfile
+changes. Edits to `vm/dev.yaml` need a new VM (`limactl delete dev`, then
+rerun setup), which gets a new Rex identity and has to be added to the app
+again.

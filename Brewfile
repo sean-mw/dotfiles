@@ -1,5 +1,7 @@
 brew "stow"
 brew "neovim"
+brew "gh"
+brew "lima" if OS.mac?
 brew "lua-language-server"
 brew "typescript"
 brew "basedpyright"

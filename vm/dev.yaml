@@ -1,0 +1,78 @@
+# Sandbox VM for agents. Reached from Rex over ssh, see README.
+minimumLimaVersion: 2.3.0
+
+base:
+- template:_images/debian-13
+
+vmType: vz
+cpus: 4
+memory: 6GiB
+
+# Nothing from the Mac is visible, and the Mac's localhost is unreachable
+mounts: []
+networkOpts:
+  hostLoopback: false
+
+containerd:
+  system: false
+  user: false
+
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    # bubblewrap, socat and ripgrep are what Claude Code's sandbox needs on Linux
+    apt-get install -y build-essential curl git zsh bubblewrap socat ripgrep
+    chsh -s /usr/bin/zsh "{{.User}}"
+    # System-wide so the stowed .gitconfig stays untouched
+    git config --system credential.https://github.com.helper '!/home/linuxbrew/.linuxbrew/bin/gh auth git-credential'
+
+# Claude's sandbox, enforced so a repo's settings can't loosen it
+- mode: data
+  path: /etc/claude-code/managed-settings.json
+  content: |
+    {
+      "sandbox": {
+        "enabled": true,
+        "failIfUnavailable": true,
+        "autoAllowBashIfSandboxed": true,
+        "allowUnsandboxedCommands": false,
+        "network": {
+          "allowManagedDomainsOnly": true,
+          "allowedDomains": [
+            "github.com", "*.github.com", "*.githubusercontent.com",
+            "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"
+          ]
+        }
+      }
+    }
+
+- mode: user
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    # The network can still be coming up this early in boot
+    fetch() { curl -fsSL --retry 5 --retry-all-errors "$1" -o "$2"; }
+    brew=/home/linuxbrew/.linuxbrew/bin/brew
+    if [ ! -x $brew ]; then
+      fetch https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh /tmp/brew-install.sh
+      NONINTERACTIVE=1 bash /tmp/brew-install.sh
+    fi
+    eval "$($brew shellenv)"
+    [ -f ~/.zshrc.local ] || echo "eval \"\$($brew shellenv)\"" > ~/.zshrc.local
+
+    [ -d ~/dotfiles ] || git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
+    brew bundle --file ~/dotfiles/Brewfile
+    cd ~/dotfiles
+    stow git nvim rex
+    stow --no-folding claude
+    # Lima appends to .zshrc on every boot, so source ours instead of linking it
+    grep -q dotfiles/zsh ~/.zshrc || echo 'source ~/dotfiles/zsh/.zshrc' >> ~/.zshrc
+
+    if [ ! -x ~/.local/bin/claude ]; then
+      fetch https://claude.ai/install.sh /tmp/claude-install.sh
+      bash /tmp/claude-install.sh
+    fi
