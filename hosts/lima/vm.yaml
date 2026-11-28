@@ -1,0 +1,30 @@
+# Agent VM that can't see the Mac's files or reach its localhost. See create.sh.
+# Per-Mac memory or cpus go in ~/.lima/_config/override.yaml
+minimumLimaVersion: 2.3.0
+
+base:
+- template:_images/debian-13
+
+# vz is the default, but hostLoopback below needs it
+vmType: vz
+memory: 6GiB
+
+mounts: []
+networkOpts:
+  hostLoopback: false
+
+containerd:
+  system: false
+  user: false
+
+# Reruns every boot, so it skips once done and boots work offline
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    command -v zsh >/dev/null && exit 0
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y build-essential curl git zsh
+    chsh -s /usr/bin/zsh "{{.User}}"

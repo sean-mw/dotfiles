@@ -1,4 +1,6 @@
-export PATH="$HOME/.local/bin:$PATH"
+# macOS's /etc/zprofile runs after .zshenv and moves brew behind the system paths
+[[ $OSTYPE == darwin* ]] && source ~/.zshenv
+
 export EDITOR='nvim'
 
 # History

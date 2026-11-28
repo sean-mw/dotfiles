@@ -1,7 +1,0 @@
-[user]
-	name = Sean White
-	email = smw0616@gmail.com
-
-# Machine-specific, untracked. Comes last so it wins, e.g. a work email
-[include]
-	path = ~/.gitconfig.local

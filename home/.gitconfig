@@ -1,0 +1,3 @@
+# Identity and anything machine-specific, untracked. install.sh asks for the identity
+[include]
+	path = ~/.gitconfig.local
