@@ -22,6 +22,7 @@ limactl shell dev sudo journalctl -b -o cat | grep -q 'LIMA.*Exiting with code 0
   echo "VM provisioning failed: limactl shell dev sudo journalctl -b -o cat" >&2
   exit 1
 }
+limactl autostart enable dev
 
 # Lima's ssh alias, lima-dev. Include only works before any Host block
 include='Include ~/.lima/*/ssh.config'
