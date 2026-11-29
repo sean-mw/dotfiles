@@ -1,8 +1,4 @@
-typeset -U path
-for brew in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
-  [[ -x $brew ]] && eval "$($brew shellenv)"
-done
-path=(~/.local/bin $path)
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
 
 export EDITOR='nvim'
 
