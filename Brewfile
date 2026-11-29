@@ -1,7 +1,7 @@
 brew "stow"
 brew "neovim"
 brew "gh"
-brew "jq" # for statusline.sh, since macOS before 15 doesn't ship jq
+brew "jq"
 brew "lua-language-server"
 brew "typescript"
 brew "basedpyright"
