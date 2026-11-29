@@ -5,10 +5,10 @@ Stow.
 
 ## Install
 
-Fork this repo, then:
+Clone this repo, or your fork of it to keep your own changes:
 
 ```sh
-git clone <your fork> ~/dotfiles
+git clone <repo> ~/dotfiles
 ~/dotfiles/install.sh
 ```
 
