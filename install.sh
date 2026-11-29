@@ -15,16 +15,15 @@ for brew in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
 done
 brew bundle
 
-# Not a link, since installers and cloud images write into ~/.zshrc
-line="source $PWD/zsh/zshrc"
-grep -qxF "$line" ~/.zshrc 2>/dev/null || echo "$line" >> ~/.zshrc
-
-# A .gitconfig from before these dotfiles, or from a tool like gh, joins this
-# machine's local config
-if [ -f ~/.gitconfig ] && [ ! -L ~/.gitconfig ]; then
-  cat ~/.gitconfig >> ~/.gitconfig.local
-  rm ~/.gitconfig
-fi
+# A .gitconfig or .zshrc from before these dotfiles, or from a tool or cloud
+# image, joins this machine's local config. Without the old loader line, which
+# would now source the shared config from inside itself
+for f in .gitconfig .zshrc; do
+  if [ -f ~/$f ] && [ ! -L ~/$f ]; then
+    grep -v 'dotfiles/zsh/zshrc' ~/$f >> ~/$f.local || true
+    rm ~/$f
+  fi
+done
 # Real directories, so stow links what's inside them and tools writing there
 # don't write into the repo
 mkdir -p ~/.config ~/.claude/skills

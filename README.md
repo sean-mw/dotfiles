@@ -20,8 +20,8 @@ git clone <your fork> ~/dotfiles
 ```
 
 Rerun it after pulling. Skip Homebrew's next steps about PATH, since
-`.zshenv` handles that. An existing `~/.gitconfig` is merged into
-`~/.gitconfig.local`. Stow stops on any other file in the way, such as an old
+`.zshenv` handles that. An existing `~/.gitconfig` or `~/.zshrc` is merged
+into its `.local` file. Stow stops on any other file in the way, such as an old
 `~/.zshenv`. Move it aside, keep what you need in a `.local` file below, and
 rerun.
 
