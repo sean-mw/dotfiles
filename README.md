@@ -5,7 +5,7 @@ Stow.
 
 ## Install
 
-Clone this repo, or your fork of it to keep your own changes:
+Clone this repo:
 
 ```sh
 git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
