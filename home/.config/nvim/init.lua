@@ -1,8 +1,6 @@
 vim.g.mapleader = " "
 
-if vim.fn.has("mac") == 1 then
-  vim.opt.clipboard = "unnamedplus"
-end
+vim.opt.clipboard = "unnamedplus"
 
 -- nvim-tree replaces netrw
 vim.g.loaded_netrw = 1
