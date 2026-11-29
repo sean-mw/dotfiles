@@ -30,7 +30,7 @@ Keep secrets out of them.
 
 ## Phone
 
-Run `phone.sh`. It shows a QR to scan with Rex on the phone. On a new tailnet
+Run `phone.sh` in a Rex terminal. It shows a QR to scan with Rex on the phone. On a new tailnet
 it stops with an error that HTTPS Certificates are off. Turn them on at
 https://login.tailscale.com/admin/dns and rerun.
 
