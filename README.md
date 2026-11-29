@@ -8,7 +8,7 @@ Stow.
 Clone this repo, or your fork of it to keep your own changes:
 
 ```sh
-git clone <repo> ~/dotfiles
+git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
 ~/dotfiles/install.sh
 ```
 
