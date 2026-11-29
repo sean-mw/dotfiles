@@ -36,10 +36,6 @@ https://login.tailscale.com/admin/dns and rerun.
 
 The phone can then open shells on this machine, with everything they can reach.
 
-If the Mac's Rex server needs a restart, run `rex server stop && rex server
-start` in a terminal outside Rex, then quit and reopen the app. To remove a
-host on the phone, use the command palette › Remove Host.
-
 ## Theme
 
 Rex › Settings › Themes › Import Theme, then pick
