@@ -1,7 +1,7 @@
 # dotfiles
 
-Shell, git, Neovim, Rex and Claude Code config for macOS and Linux, managed
-with GNU Stow.
+Dotfiles for macOS and Linux. Everything in `home/` is linked into `~` with GNU
+Stow.
 
 | Script | Does |
 |---|---|
