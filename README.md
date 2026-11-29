@@ -12,8 +12,7 @@ git clone https://github.com/sean-mw/dotfiles.git ~/dotfiles
 ~/dotfiles/install.sh
 ```
 
-Rerun it after pulling. Skip Homebrew's next steps about PATH, since
-`.zshrc` handles that. An existing `~/.gitconfig` or `~/.zshrc` is merged
+Rerun it after pulling. An existing `~/.gitconfig` or `~/.zshrc` is merged
 into its `.local` file. Stow stops on any other file in the way, such as an old
 `~/.config/nvim/init.lua`. Move it aside, keep what you need in a `.local` file
 below, and rerun.
