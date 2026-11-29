@@ -24,7 +24,7 @@ in an untracked file in `~` that the shared config loads:
 
 - `~/.zshrc.local`
 - `~/.gitconfig.local`, which also holds the git identity
-- `~/.Brewfile.local`, in Brewfile syntax
+- `~/.Brewfile.local`
 
 Keep secrets out of them.
 
