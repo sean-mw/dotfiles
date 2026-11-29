@@ -15,7 +15,7 @@ for brew in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
 done
 brew bundle
 
-# Not a link, since Lima and cloud images write into ~/.zshrc
+# Not a link, since installers and cloud images write into ~/.zshrc
 line="source $PWD/zsh/zshrc"
 grep -qxF "$line" ~/.zshrc 2>/dev/null || echo "$line" >> ~/.zshrc
 

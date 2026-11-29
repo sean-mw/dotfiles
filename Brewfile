@@ -1,7 +1,6 @@
 brew "stow"
 brew "neovim"
 brew "gh"
-brew "lima" if OS.mac?
 # statusline.sh needs it, and macOS before 15 doesn't ship it
 brew "jq"
 brew "lua-language-server"
