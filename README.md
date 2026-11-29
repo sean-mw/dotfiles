@@ -8,6 +8,7 @@ unattended.
 |---|---|---|
 | `install.sh` | on any machine | Homebrew, the Brewfile, stows `home/`, Claude Code, git identity |
 | `agent.sh HOST` | against an ssh host | makes HOST an agent box, see below |
+| `github.sh login` | on the Mac | lets agent hosts use GitHub as you, see below |
 | `phone.sh [HOST]` | on the Mac | Rex on your phone over Tailscale, for the Mac or HOST |
 | `hosts/lima/create.sh [NAME]` | on a Mac | creates a Lima VM (default `dev`), then runs `agent.sh lima-NAME` |
 | `hosts/lima/delete.sh NAME` | on a Mac | deletes it |
@@ -49,14 +50,10 @@ Brewfile.
 `agent.sh HOST` sets up a Linux host with git, curl, zsh as its login shell and
 passwordless sudo. It copies the `.local` files, clones this checkout's branch
 from origin (push it first) or pulls on a rerun, installs the Rex server, runs
-`install.sh` and asks for a GitHub token. Claude runs there with no permission
-prompts and can install or run anything, so use a host you could wipe.
-
-The token can push and open PRs on the repos of one account or org. It can't
-change repo settings or Actions workflows, so it can't lift branch protection.
-It can still overwrite any branch without protection. For a private fork, or
-to use your own account instead of a token, install gh on the host and run
-`gh auth login` first.
+`install.sh` and signs the host in to GitHub. Claude runs there with no
+permission prompts and can install or run anything, so use a host you could
+wipe. For a private fork, clone it to `~/dotfiles` on the host yourself before
+the first run.
 
 Then, once per host:
 
@@ -68,11 +65,33 @@ Then, once per host:
 Keep Remote Control off in Rex on the Mac and the phone. It lets a connected
 host drive that device.
 
+### GitHub
+
+Agents work on GitHub as you, through your own GitHub App. Their PRs and
+comments show your avatar with the app's badge. Run `github.sh login` once per
+Mac. It opens a prefilled page to create the app, then signs you in. For an
+org, an org owner creates and installs the app.
+
+Hosts get tokens that expire after 8 hours. The refresh token that mints them
+stays in the Mac's Keychain, and a launchd job sends each host a new token
+every 4 hours. A leaked token stops working within 8 hours. While the Mac
+sleeps, hosts lose GitHub access once their token expires.
+
+The app can push, open PRs and issues, and read CI results, on the repos it's
+installed on. It can't change repo settings, branch protection or Actions
+workflow files. Pushed code still runs the workflows a repo already has,
+with that repo's secrets. Protect each main branch with a rule that requires a
+PR, so agent work only lands through a PR you merge. To cut off every host at
+once, revoke the app in GitHub › Settings › Applications › Authorized GitHub
+Apps.
+
 ### Lima
 
-`create.sh [NAME]` makes a VM (`vm.yaml`) that can't see the Mac's files or
-localhost, reachable as `lima-NAME`. To rebuild it, run `delete.sh NAME`, then
-`create.sh` again. It gets a new Rex identity, so add it in the app again.
+`hosts/lima/create.sh [NAME]` makes a VM (`hosts/lima/vm.yaml`) that can't see
+the Mac's files or localhost, reachable as `lima-NAME`. To rebuild it, run
+`hosts/lima/delete.sh NAME`, then `create.sh` again. The new VM gets a new Rex
+identity, so add it in the app again, and remove the old entry if the app
+still lists it.
 
 The VM's ports aren't forwarded to the Mac. To view a dev server running there,
 use Rex's Forward Port. Mac services listening on all interfaces stay reachable
@@ -89,12 +108,12 @@ running `agent.sh`. An existing machine needs only `agent.sh`.
 ## Phone
 
 Run `phone.sh` on the Mac. With no HOST it serves the Mac. With HOST it serves
-that agent box. On a new tailnet it stops with an error that HTTPS
-Certificates are off. Turn them on at https://login.tailscale.com/admin/dns and
-rerun.
+that agent box. It shows a QR to scan with Rex on the phone. On a new tailnet
+it stops with an error that HTTPS Certificates are off. Turn them on at
+https://login.tailscale.com/admin/dns and rerun.
 
-Serve the Mac or agent hosts, not both. Rex lets in every device on your
-Tailscale account, and an agent host counts as one, so agents could reach a
+Serve the Mac or agent hosts, not both. Rex lets in any device signed in to
+your Tailscale account, and an agent host is one, so agents could reach a
 served Mac. `phone.sh` refuses when it can tell: serving a host while the Mac
 is served, or the Mac while it has Lima VMs. Serving the Mac lets the phone
 open shells on it, with everything they can reach.

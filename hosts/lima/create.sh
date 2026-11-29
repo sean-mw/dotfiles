@@ -7,6 +7,8 @@ cd "$(dirname "$0")"
 limactl list -q | grep -qx "$name" || limactl create --name "$name" --tty=false vm.yaml
 limactl start "$name" --tty=false
 limactl autostart enable "$name"
+# The VM disks are large, change constantly, and hold the host's GitHub token
+tmutil addexclusion ~/.lima 2>/dev/null || true
 
 # Lima's ssh alias, lima-NAME. Include only works before any Host block
 include='Include ~/.lima/*/ssh.config'

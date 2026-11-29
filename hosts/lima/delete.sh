@@ -11,4 +11,5 @@ if limactl list -q | grep -qx "$name"; then
 fi
 # Fails if the host was never added to Rex, which is fine
 rex hosts remove "lima-$name" 2>/dev/null || true
+../../github.sh remove "lima-$name"
 echo "If phone.sh served it, remove its node at https://login.tailscale.com/admin/machines"

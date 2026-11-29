@@ -31,24 +31,8 @@ rex server install "ssh://$host" --yes
 # shellcheck disable=SC2088
 ssh -t "$host" '~/dotfiles/install.sh'
 
-# The token can push and open PRs, but can't change repo settings or Actions
-# workflows. GitHub has no API to create one, so it's made in the browser
-if ! ssh "$host" gh auth status >/dev/null 2>&1; then
-  owner=$(sed -E 's#.*github.com[:/]([^/]+)/.*#\1#' <<<"$url")
-  read -rp "GitHub account or org whose repos agents work on [$owner]: " input
-  owner=${input:-$owner}
-  # Unique per Mac and host so each can be revoked alone. Max 40 chars
-  name="agent-$(hostname -s | cut -c1-10)-${host:0:10}-$(date +%y%m%d%H%M)"
-  token_url="https://github.com/settings/personal-access-tokens/new?name=$name&description=Agent+box&target_name=$owner&expires_in=366&contents=write&pull_requests=write"
-  echo "Check Resource owner is $owner, choose All repositories, then Generate:"
-  echo "$token_url"
-  case $OSTYPE in darwin*) open "$token_url" ;; esac
-  read -rsp 'Paste the token: ' token
-  echo
-  [ -n "$token" ] || { echo "No token pasted. Rerun to try again." >&2; exit 1; }
-  printf '%s\n' "$token" | ssh "$host" gh auth login --with-token
-  echo "If this replaces a token from an earlier $host, revoke that one at https://github.com/settings/personal-access-tokens"
-fi
+# Tokens from github.sh expire, so it keeps the host signed in
+if [ "$(uname)" = Darwin ]; then ./github.sh add "$host"; fi
 # Not gh auth setup-git, which would write into the repo through the
 # ~/.gitconfig link. --replace-all since gh can leave several helpers
 # shellcheck disable=SC2016
