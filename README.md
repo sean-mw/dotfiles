@@ -3,13 +3,6 @@
 Dotfiles for macOS and Linux. Everything in `home/` is linked into `~` with GNU
 Stow.
 
-| Script | Does |
-|---|---|
-| `install.sh` | Homebrew, the Brewfile, stows `home/`, Claude Code, git identity |
-| `phone.sh` | Rex on your phone over Tailscale, for this machine |
-
-Both are safe to rerun.
-
 ## Install
 
 Fork this repo, then:
@@ -22,8 +15,8 @@ git clone <your fork> ~/dotfiles
 Rerun it after pulling. Skip Homebrew's next steps about PATH, since
 `.zshrc` handles that. An existing `~/.gitconfig` or `~/.zshrc` is merged
 into its `.local` file. Stow stops on any other file in the way, such as an old
-`~/.config/nvim/init.lua`. Move it aside, keep what you need in a `.local` file below, and
-rerun.
+`~/.config/nvim/init.lua`. Move it aside, keep what you need in a `.local` file
+below, and rerun.
 
 ## Per-machine config
 
