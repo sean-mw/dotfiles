@@ -1,4 +1,5 @@
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+
 export EDITOR='nvim'
 
 # History
