@@ -2,7 +2,7 @@
 # Lets Rex on your phone reach this machine over Tailscale
 set -e
 
-# The name Rex on macOS gives itself, so a restart doesn't rename the node and break pairing
+# Rex on macOS renames itself HOST-rex when it restarts. Using that name keeps the phone paired
 rex server tailscale on --hostname "$(hostname -s | tr '[:upper:]' '[:lower:]')-rex" >/dev/null
 while :; do
   s=$(rex server status | sed -n '/^tailscale:/,$p')
