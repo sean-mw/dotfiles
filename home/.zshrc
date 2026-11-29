@@ -1,5 +1,8 @@
-# macOS's /etc/zprofile runs after .zshenv and moves brew behind the system paths
-[[ $OSTYPE == darwin* ]] && source ~/.zshenv
+typeset -U path
+for brew in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
+  [[ -x $brew ]] && eval "$($brew shellenv)"
+done
+path=(~/.local/bin $path)
 
 export EDITOR='nvim'
 

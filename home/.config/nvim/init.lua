@@ -3,7 +3,7 @@ vim.g.mapleader = " "
 if vim.fn.has("mac") == 1 then
   vim.opt.clipboard = "unnamedplus"
 else
-  -- Rex can't answer OSC 52 reads, so send yanks to the Mac and paste from nvim's own registers
+  -- Rex can't answer OSC 52 reads, so send yanks to the terminal and paste from nvim's own registers
   local copy = require("vim.ui.clipboard.osc52").copy("+")
   vim.api.nvim_create_autocmd("TextYankPost", {
     callback = function()

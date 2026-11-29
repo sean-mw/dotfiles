@@ -2,25 +2,20 @@
 # Applies these dotfiles to this machine, macOS or Linux. Safe to rerun.
 set -eu
 cd "$(dirname "$0")"
-# claude and rex land here, and bash doesn't read .zshenv
+# claude and rex land here, and bash doesn't read .zshrc
 PATH=~/.local/bin:$PATH
 
-if ! command -v brew >/dev/null; then
-  # The installer never asks for a sudo password when non-interactive
-  sudo -v
-  NONINTERACTIVE=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-fi
+command -v brew >/dev/null || bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 for brew in /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
   [ -x $brew ] && eval "$($brew shellenv)"
 done
 brew bundle
 
 # A .gitconfig or .zshrc from before these dotfiles, or from a tool or cloud
-# image, joins this machine's local config. Without the old loader line, which
-# would now source the shared config from inside itself
+# image, joins this machine's local config
 for f in .gitconfig .zshrc; do
   if [ -f ~/$f ] && [ ! -L ~/$f ]; then
-    grep -v 'dotfiles/zsh/zshrc' ~/$f >> ~/$f.local || true
+    cat ~/$f >> ~/$f.local
     rm ~/$f
   fi
 done

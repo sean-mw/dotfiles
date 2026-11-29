@@ -20,9 +20,9 @@ git clone <your fork> ~/dotfiles
 ```
 
 Rerun it after pulling. Skip Homebrew's next steps about PATH, since
-`.zshenv` handles that. An existing `~/.gitconfig` or `~/.zshrc` is merged
+`.zshrc` handles that. An existing `~/.gitconfig` or `~/.zshrc` is merged
 into its `.local` file. Stow stops on any other file in the way, such as an old
-`~/.zshenv`. Move it aside, keep what you need in a `.local` file below, and
+`~/.config/nvim/init.lua`. Move it aside, keep what you need in a `.local` file below, and
 rerun.
 
 ## Per-machine config
@@ -43,8 +43,6 @@ it stops with an error that HTTPS Certificates are off. Turn them on at
 https://login.tailscale.com/admin/dns and rerun.
 
 The phone can then open shells on this machine, with everything they can reach.
-Keep Remote Control off in Rex on the Mac and the phone. It lets a connected
-host drive that device.
 
 If the Mac's Rex server needs a restart, run `rex server stop && rex server
 start` in a terminal outside Rex, then quit and reopen the app. To remove a
