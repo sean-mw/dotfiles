@@ -43,8 +43,7 @@ def age(mtime):
 files = sorted(glob.glob(f"{home}/.claude/projects/*/*.jsonl"), key=os.path.getmtime, reverse=True)
 
 out = []
-# The newest 100 are plenty to pick from, and reading more slows the picker.
-for f in files[:100]:
+for f in files:
     with open(f, "rb") as fh:
         head = fh.read(65536).decode("utf-8", "replace")
         fh.seek(max(0, fh.seek(0, 2) - 512 * 1024))
@@ -71,7 +70,6 @@ for f in files[:100]:
             or (agent and agent.get("name")) or prompt[:60])
     if not name:
         continue
-    # Picker fields, plus what the action needs to open the session.
     out.append({
         "id": sid,
         "title": name,
