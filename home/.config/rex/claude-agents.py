@@ -4,12 +4,8 @@ import glob, json, os, re, subprocess, time
 
 home = os.path.expanduser("~")
 
-state = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
-try:
-    with open(f"{state}/claude-agents/done") as fh:
-        done = set(fh.read().split())
-except FileNotFoundError:
-    done = set()
+done = f"{home}/.local/state/claude-agents/done"
+done = set(open(done).read().split()) if os.path.exists(done) else set()
 
 agents = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True)
 live = {a["sessionId"]: a for a in json.loads(agents.stdout or "[]")}
@@ -64,7 +60,7 @@ for f in files:
         continue
     sid = os.path.basename(f)[:-6]
     agent = live.get(sid)
-    # /done hides a session, unless it has been resumed since.
+    # /done hides a session while it isn't running.
     if sid in done and not agent:
         continue
     interactive = agent and agent["kind"] == "interactive"
