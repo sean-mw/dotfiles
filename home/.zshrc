@@ -3,6 +3,7 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$
 export EDITOR='nvim'
 
 # History
+HISTFILE=~/.zsh_history
 HISTSIZE=10000
 SAVEHIST=$HISTSIZE
 setopt sharehistory hist_ignore_all_dups

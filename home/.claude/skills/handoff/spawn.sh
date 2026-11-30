@@ -7,8 +7,6 @@ base=$2
 brief=$(cat)
 [ -n "$brief" ] || { echo "spawn.sh: empty brief on stdin" >&2; exit 2; }
 
-# The new tab gets a login env, which lacks the PATH entries .zshrc adds.
-claude=$(command -v claude)
 dir=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 
 case $base in
@@ -32,4 +30,4 @@ for transcript in "$HOME"/.claude/projects/*/"${CLAUDE_CODE_SESSION_ID:-none}".j
 The session that handed this off is at $transcript. Read it if you need more."
 done
 
-exec rex window new "$slug" -c "$dir" --focus=false -- "$claude" -n "$slug" "$@" "$brief"
+exec rex window new "$slug" -c "$dir" --focus=false -- claude -n "$slug" "$@" "$brief"

@@ -5,7 +5,9 @@ set -eu
 
 top=$(git rev-parse --show-toplevel 2>/dev/null) || :
 case $top in */.claude/worktrees/*)
-  [ -z "$(git status --porcelain)" ] || { echo "done.sh: uncommitted changes in $top" >&2; exit 1; }
+  # Ignored files count too, since removing the worktree deletes them.
+  dirty=$(git status --porcelain --ignored)
+  [ -z "$dirty" ] || { printf 'done.sh: uncommitted or ignored files in %s\n%s\n' "$top" "$dirty" >&2; exit 1; }
   [ -z "$(git log --oneline HEAD --not --remotes)" ] || { echo "done.sh: commits that aren't on any remote" >&2; exit 1; }
   branch=$(git branch --show-current)
   cd "${top%/.claude/worktrees/*}"

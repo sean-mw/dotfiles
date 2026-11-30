@@ -4,17 +4,17 @@ import glob, json, os, re, subprocess, time
 
 home = os.path.expanduser("~")
 
-done = f"{home}/.local/state/claude-agents/done"
-done = set(open(done).read().split()) if os.path.exists(done) else set()
+done_path = f"{home}/.local/state/claude-agents/done"
+done = set(open(done_path).read().split()) if os.path.exists(done_path) else set()
 
-agents = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True)
-live = {a["sessionId"]: a for a in json.loads(agents.stdout or "[]")}
+agents = subprocess.Popen(["claude", "agents", "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+ps = subprocess.Popen(["ps", "-Eww", "-A", "-o", "pid=,command="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+live = {a["sessionId"]: a for a in json.loads(agents.communicate()[0] or "[]")}
 
 # REX_BLOCK in a process's environment names its Rex pane. A background
 # session's pane is the one running "claude attach" for it.
 blocks, attached = {}, {}
-ps = subprocess.run(["ps", "-Eww", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout
-for line in ps.splitlines():
+for line in ps.communicate()[0].splitlines():
     m = re.search(r"REX_BLOCK=(block:[\w-]+)", line)
     if not m:
         continue
@@ -24,14 +24,19 @@ for line in ps.splitlines():
         attached[a.group(1)] = m.group(1)
 
 
-def last_of(chunk, kind, key):
+def last_of(chunk, fields):
+    """The newest value of each key, keyed by its line type."""
+    found = {}
     for line in reversed(chunk.splitlines()):
-        if f'"type":"{kind}"' in line:
-            try:
-                return json.loads(line).get(key) or ""
-            except ValueError:
-                pass
-    return ""
+        for kind, key in fields.items():
+            if kind not in found and f'"type":"{kind}"' in line:
+                try:
+                    found[kind] = json.loads(line).get(key) or ""
+                except ValueError:
+                    pass
+        if len(found) == len(fields):
+            break
+    return [found.get(kind, "") for kind in fields]
 
 
 def age(mtime):
@@ -43,21 +48,10 @@ def age(mtime):
     return f"{int(s // 86400)}d"
 
 
-files = sorted(glob.glob(f"{home}/.claude/projects/*/*.jsonl"), key=os.path.getmtime, reverse=True)
+files = sorted(((os.path.getmtime(f), f) for f in glob.glob(f"{home}/.claude/projects/*/*.jsonl")), reverse=True)
 
 out = []
-for f in files:
-    with open(f, "rb") as fh:
-        head = fh.read(65536).decode("utf-8", "replace")
-        fh.seek(max(0, fh.seek(0, 2) - 512 * 1024))
-        tail = fh.read().decode("utf-8", "replace")
-    m = re.search(r'"cwd":"([^"]*)"', head)
-    if not m:
-        continue
-    cwd = m.group(1)
-    # claude --resume only finds a session from the folder its transcript lives under.
-    if re.sub(r"[^A-Za-z0-9]", "-", cwd) != os.path.basename(os.path.dirname(f)) or not os.path.isdir(cwd):
-        continue
+for mtime, f in files:
     sid = os.path.basename(f)[:-6]
     agent = live.get(sid)
     # /done hides a session while it isn't running.
@@ -69,18 +63,27 @@ for f in files:
     # would put two processes on one conversation.
     if interactive and not block:
         continue
-    prompt = last_of(tail, "last-prompt", "lastPrompt")
+    with open(f, "rb") as fh:
+        m = re.search(r'"cwd":"([^"]*)"', fh.read(65536).decode("utf-8", "replace"))
+        if not m:
+            continue
+        cwd = m.group(1)
+        # claude --resume only finds a session from the folder its transcript lives under.
+        if re.sub(r"[^A-Za-z0-9]", "-", cwd) != os.path.basename(os.path.dirname(f)) or not os.path.isdir(cwd):
+            continue
+        fh.seek(max(0, fh.seek(0, 2) - 512 * 1024))
+        tail = fh.read().decode("utf-8", "replace")
+    prompt, custom, ai = last_of(tail, {"last-prompt": "lastPrompt", "custom-title": "customTitle", "ai-title": "aiTitle"})
     # Live names like "dotfiles-01" are made from the folder, so prefer a name
     # someone gave the session, then the one Claude wrote for it.
-    name = (last_of(tail, "custom-title", "customTitle") or last_of(tail, "ai-title", "aiTitle")
-            or (agent and agent.get("name")) or prompt[:60])
+    name = custom or ai or (agent and agent.get("name")) or prompt[:60]
     if not name:
         continue
-    ago = age(os.path.getmtime(f))
+    ago = age(mtime)
     out.append({
         "id": sid,
         "title": name,
-        "subtitle": cwd.replace(home, "~", 1) + "  ·  " + prompt[:80],
+        "subtitle": ("~" + cwd[len(home):] if (cwd + "/").startswith(home + "/") else cwd) + "  ·  " + prompt[:80],
         "detail": "open" if interactive else agent["status"] if agent else ago,
         "age": ago,
         "icon": "terminal" if block else "clock",

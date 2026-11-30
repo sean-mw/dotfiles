@@ -13,7 +13,7 @@ exec jq -r '
       else "\($s / 60 | floor)m" end;
 
   def limit($label):
-    "\($label) \(.used_percentage | round)%" + (if .resets_at then " (\(.resets_at | left))" else "" end);
+    "\($label) \(.used_percentage // 0 | round)%" + (if .resets_at then " (\(.resets_at | left))" else "" end);
 
   [
     (.effort.level as $e | .model.display_name // empty | if $e then "\(.) (\($e))" else . end),
