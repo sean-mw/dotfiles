@@ -4,6 +4,13 @@ import glob, json, os, re, subprocess, time
 
 home = os.path.expanduser("~")
 
+state = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
+try:
+    with open(f"{state}/claude-agents/done") as fh:
+        done = set(fh.read().split())
+except FileNotFoundError:
+    done = set()
+
 agents = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True)
 live = {a["sessionId"]: a for a in json.loads(agents.stdout or "[]")}
 
@@ -57,6 +64,9 @@ for f in files:
         continue
     sid = os.path.basename(f)[:-6]
     agent = live.get(sid)
+    # /done hides a session, unless it has been resumed since.
+    if sid in done and not agent:
+        continue
     interactive = agent and agent["kind"] == "interactive"
     block = agent and (blocks.get(agent["pid"]) if interactive else attached.get(sid[:8]))
     # An interactive session outside Rex has no tab to jump to, and resuming it
