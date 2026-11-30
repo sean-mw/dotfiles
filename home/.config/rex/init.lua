@@ -32,14 +32,14 @@ rex.action{
     local t = id and by_id[id]
     if not t then return end
 
+    -- Looked up again because the tab may have closed while the picker was open.
     local found = t.block and find_block(t.block)
     if found then
       rex.call("session.focus_block", { session_id = found.session_id, block_id = t.block })
     elseif t.block and not t.background then
       -- Stop the held process so only one process writes the conversation.
-      local wait = rex.exec({ "/bin/sh", "-c", 'kill "$1"; while kill -0 "$1" 2>/dev/null; do sleep 0.1; done',
-        "_", tostring(t.pid) }, { timeout = 2 })
-      if wait.timed_out then rex.exec({ "kill", "-9", tostring(t.pid) }) end
+      rex.exec({ "/bin/sh", "-c", 'kill "$1"; i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 20 ]; do ' ..
+        'sleep 0.1; i=$((i + 1)); done; kill -9 "$1" 2>/dev/null', "_", tostring(t.pid) }, { timeout = 5 })
     end
 
     local win = found and found.window_id or assert(rex.session.new_window{
