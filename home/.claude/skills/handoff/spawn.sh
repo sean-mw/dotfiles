@@ -22,8 +22,9 @@ esac
 brief="$brief
 
 ## Ground rules
-Build freely. Commit, push your branch and open draft PRs as you see fit. Don't
-merge, mark a PR ready for review, or publish anything else without the user."
+Build freely. Commit, push your branch, open draft PRs and publish artifacts as
+you see fit. Don't merge, mark a PR ready for review, or publish anything else
+without the user."
 
 # Point at the source, so the new agent can check what the brief leaves out.
 for transcript in "$HOME"/.claude/projects/*/"${CLAUDE_CODE_SESSION_ID:-none}".jsonl; do
