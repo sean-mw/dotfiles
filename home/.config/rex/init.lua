@@ -18,12 +18,11 @@ rex.action{
   keywords = "agent session task jump attach resume",
   run = function(ctx)
     local r = rex.exec({ os.getenv("HOME") .. "/.config/rex/claude-agents.py" }, { timeout = 20 })
-    local items, by_id, found_by_id = rex.json.decode(r.stdout), {}, {}
+    local items, by_id = rex.json.decode(r.stdout), {}
     for _, t in ipairs(items) do
       by_id[t.id] = t
-      found_by_id[t.id] = t.block and find_block(t.block)
       -- Rex holds a closed tab's process for a minute of undo, so it still looks open.
-      if t.block and not found_by_id[t.id] then
+      if t.block and not find_block(t.block) then
         t.icon = "clock"
         if not t.background then t.detail = t.age end
       end
@@ -33,7 +32,7 @@ rex.action{
     local t = id and by_id[id]
     if not t then return end
 
-    local found = found_by_id[id]
+    local found = t.block and find_block(t.block)
     if found then
       rex.call("session.focus_block", { session_id = found.session_id, block_id = t.block })
     elseif t.block and not t.background then
