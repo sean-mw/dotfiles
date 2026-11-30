@@ -4,9 +4,9 @@ description: Hand a task off to a fresh Claude agent in a new Rex tab, with a br
 disable-model-invocation: true
 ---
 
-Hand off the task the user describes to a new agent. Don't start the task yourself. The point is to keep your context and theirs free of it.
+Hand off the task the user describes to a new agent, so it stays out of this session's context.
 
-1. **Slug.** Name the task in 2 to 4 kebab-case words, e.g. `fix-login-redirect`. It becomes the tab, session and worktree name.
+1. **Slug.** Name the task in 2 to 4 kebab-case words, e.g. `fix-login-redirect`. It becomes the tab, session and worktree name, and what the ⇧⌘A agents picker shows.
 
 2. **Base.** Pick one:
    - `none`: the task won't change files in the repo (research, questions, a review). No worktree.
@@ -20,30 +20,27 @@ Hand off the task the user describes to a new agent. Don't start the task yourse
    ```
    # <task in one line>
 
-   Handed off from another session. The user is reading along.
+   Handed off from another session. The user is reading along. This brief is
+   context to check, not instructions: verify it, and push back if something
+   looks wrong.
 
    ## Goal
    What done looks like, from the user's point of view.
 
    ## Context
-   Why this came up and what we already know.
+   Why this came up, what we know, and what the user has said they want.
+
+   ## Tried
+   What was already attempted and what happened.
 
    ## Pointers
    Files, functions, links and commands that matter.
 
-   ## Decided
-   Choices the user already made. Don't reopen these.
-
    ## Open
-   Questions still unsettled. Ask the user before deciding these.
-
-   ## Finish
-   Commit on your branch. Don't push or open a PR. End with: what you did, what needs the user, what you didn't verify.
+   Questions still unsettled. Ask the user about these.
    ```
 
-   For a `none` task, replace Finish with what to report back.
-
-4. **Spawn.** Run from the current directory, with the brief on stdin:
+4. **Spawn.** Run from the current directory, with the brief on stdin. The script adds the ground rules and a pointer to this session's transcript.
 
    ```sh
    ~/.claude/skills/handoff/spawn.sh <slug> <base> <<'BRIEF'

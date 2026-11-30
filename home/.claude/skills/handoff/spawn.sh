@@ -19,4 +19,17 @@ case $base in
   *) echo "spawn.sh: base must be main, stack or none" >&2; exit 2 ;;
 esac
 
-exec rex window new "$slug" -c "$dir" --focus=false --json -- "$claude" -n "$slug" "$@" "$brief"
+brief="$brief
+
+## Ground rules
+Build freely. Commit, push your branch and open draft PRs as you see fit. Don't
+merge, mark a PR ready for review, or publish anything else without the user."
+
+# Point at the source, so the new agent can check what the brief leaves out.
+for transcript in "$HOME"/.claude/projects/*/"${CLAUDE_CODE_SESSION_ID:-none}".jsonl; do
+  [ -f "$transcript" ] && brief="$brief
+
+The session that handed this off is at $transcript. Read it if you need more."
+done
+
+exec rex window new "$slug" -c "$dir" --focus=false -- "$claude" -n "$slug" "$@" "$brief"
