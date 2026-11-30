@@ -27,9 +27,9 @@ rex.action{
   title = "Claude: Agents…",
   keywords = "agent session task jump attach resume",
   run = function(ctx)
-    local r = rex.exec({ os.getenv("HOME") .. "/.config/rex/claude-tasks" }, { timeout = 20 })
+    local r = rex.exec({ os.getenv("HOME") .. "/.config/rex/claude-agents.py" }, { timeout = 20 })
     if not (r and r.ok) then
-      rex.log("warn", "claude_agents: claude-tasks failed: " .. tostring(r and r.stderr))
+      rex.log("warn", "claude_agents: claude-agents.py failed: " .. tostring(r and r.stderr))
       return
     end
 

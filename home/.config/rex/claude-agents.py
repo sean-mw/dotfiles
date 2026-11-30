@@ -1,4 +1,4 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/env python3
 """Print Claude sessions that the claude_agents action can open, as JSON, newest first."""
 import glob, json, os, re, shutil, subprocess, time
 
