@@ -25,7 +25,7 @@ for line in ps.communicate()[0].splitlines():
 
 
 def last_of(chunk, fields):
-    """The newest value of each key, keyed by its line type."""
+    """Newest value of each field, in fields order, "" if missing."""
     found = {}
     for line in reversed(chunk.splitlines()):
         for kind, key in fields.items():
@@ -80,10 +80,11 @@ for mtime, f in files:
     if not name:
         continue
     ago = age(mtime)
+    short = "~" + cwd[len(home):] if (cwd + "/").startswith(home + "/") else cwd
     out.append({
         "id": sid,
         "title": name,
-        "subtitle": ("~" + cwd[len(home):] if (cwd + "/").startswith(home + "/") else cwd) + "  ·  " + prompt[:80],
+        "subtitle": short + "  ·  " + prompt[:80],
         "detail": "open" if interactive else agent["status"] if agent else ago,
         "age": ago,
         "icon": "terminal" if block else "clock",
