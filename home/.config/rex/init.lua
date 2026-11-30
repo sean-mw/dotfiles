@@ -7,25 +7,37 @@ rex.bind("shift+cmd+k", "session.switch")
 
 rex.bind("cmd+escape", "pane.copy_mode.enter")
 
+local function find_block(block)
+  return rex.call("target.resolve", { kinds = { "block" }, queries = { block },
+    scope = { session = block } }).results[1].target
+end
+
 rex.action{
   name = "claude_agents",
   title = "Claude: Agents…",
   keywords = "agent session task jump attach resume",
   run = function(ctx)
     local r = rex.exec({ os.getenv("HOME") .. "/.config/rex/claude-agents.py" }, { timeout = 20 })
-    local items, by_id = rex.json.decode(r.stdout), {}
-    for _, t in ipairs(items) do by_id[t.id] = t end
+    local items, by_id, found_by_id = rex.json.decode(r.stdout), {}, {}
+    for _, t in ipairs(items) do
+      by_id[t.id] = t
+      found_by_id[t.id] = t.block and find_block(t.block)
+      -- Rex holds a closed tab's process for a minute of undo, so it still looks open.
+      if t.block and not found_by_id[t.id] then
+        t.icon = "clock"
+        if not t.background then t.detail = "closed" end
+      end
+    end
 
     local id = rex.ui.pick{ title = "Agents", placeholder = "Filter agents", items = items }
     local t = id and by_id[id]
     if not t then return end
 
-    local found = t.block and rex.call("target.resolve", { kinds = { "block" }, queries = { t.block },
-      scope = { session = t.block } }).results[1].target
+    local found = found_by_id[id]
     if found then
       rex.call("session.focus_block", { session_id = found.session_id, block_id = t.block })
     elseif t.block and not t.background then
-      -- Rex holds a closed tab's process for a minute of undo. Stop it so only one process writes.
+      -- Stop the held process so only one process writes the conversation.
       rex.exec({ "/bin/sh", "-c", 'kill "$1"; while kill -0 "$1" 2>/dev/null; do sleep 0.1; done', "_",
         tostring(t.pid) }, { timeout = 2 })
     end
