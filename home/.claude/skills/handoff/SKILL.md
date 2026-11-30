@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Hand off the task the user describes to a new agent, so it stays out of this session's context.
 
-1. **Slug.** Name the task in 2 to 4 kebab-case words, e.g. `fix-login-redirect`. It becomes the tab, session and worktree name, and what the ⇧⌘A agents picker shows.
+1. **Slug.** Name the task in 2 to 4 kebab-case words, e.g. `fix-login-redirect`. It becomes the tab, session and worktree name.
 
 2. **Base.** Pick one:
    - `none`: the task won't change files in the repo (research, questions, a review). No worktree.
