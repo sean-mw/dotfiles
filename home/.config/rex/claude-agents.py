@@ -40,10 +40,7 @@ def age(mtime):
     return f"{int(s // 86400)}d"
 
 
-# Temp folders hold throwaway sessions from tests and tools.
-files = [f for f in glob.glob(f"{home}/.claude/projects/*/*.jsonl")
-         if not os.path.basename(os.path.dirname(f)).startswith(("-private-", "-tmp-"))]
-files.sort(key=os.path.getmtime, reverse=True)
+files = sorted(glob.glob(f"{home}/.claude/projects/*/*.jsonl"), key=os.path.getmtime, reverse=True)
 
 out = []
 # The newest 100 are plenty to pick from, and reading more slows the picker.
