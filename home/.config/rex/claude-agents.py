@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """Print Claude sessions that the claude_agents action can open, as JSON, newest first."""
-import glob, json, os, re, shutil, subprocess, time
+import glob, json, os, re, subprocess, time
 
 home = os.path.expanduser("~")
 
-# Rex may start this without the PATH entries a login shell adds.
-claude = shutil.which("claude", path=f"{os.environ.get('PATH', '')}:{home}/.local/bin") or "claude"
-agents = subprocess.run([claude, "agents", "--json"], capture_output=True, text=True)
+agents = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True)
 live = {a["sessionId"]: a for a in json.loads(agents.stdout or "[]")}
 
-# REX_BLOCK in a process's environment says which Rex pane it runs in. An
-# interactive session runs in its own pane, a background one in the pane of
-# whatever runs "claude attach" for it.
+# REX_BLOCK in a process's environment names its Rex pane. A background
+# session's pane is the one running "claude attach" for it.
 blocks, attached = {}, {}
 ps = subprocess.run(["ps", "-Eww", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout
 for line in ps.splitlines():
@@ -19,7 +16,7 @@ for line in ps.splitlines():
     if not m:
         continue
     blocks[int(line.split()[0])] = m.group(1)
-    a = re.search(r"claude attach ([0-9a-f]{8})\b", line)
+    a = re.search(r"claude attach ([0-9a-f]{8})", line)
     if a:
         attached[a.group(1)] = m.group(1)
 
@@ -77,14 +74,16 @@ for f in files[:100]:
             or (agent and agent.get("name")) or prompt[:60])
     if not name:
         continue
+    # Picker fields, plus what the action needs to open the session.
     out.append({
         "id": sid,
-        "name": name,
+        "title": name,
+        "subtitle": cwd.replace(home, "~", 1) + "  ·  " + prompt[:80],
+        "detail": "open" if interactive else agent["status"] if agent else age(os.path.getmtime(f)),
+        "icon": "terminal" if block else "clock",
         "cwd": cwd,
-        "prompt": prompt[:80],
-        "status": "open" if interactive else (agent.get("state") or agent.get("status")) if agent else age(os.path.getmtime(f)),
         "block": block,
         "pid": agent and agent["pid"],
-        "background": bool(agent) and not interactive,
+        "background": bool(agent and not interactive),
     })
 print(json.dumps(out))
