@@ -8,8 +8,8 @@ rex.bind("shift+cmd+k", "session.switch")
 rex.bind("cmd+escape", "pane.copy_mode.enter")
 
 local function find_block(block)
-  return rex.call("target.resolve", { kinds = { "block" }, queries = { block },
-    scope = { session = block } }).results[1].target
+  local r = rex.call("target.resolve", { kinds = { "block" }, queries = { block }, scope = { session = block } })
+  return r and r.results[1].target
 end
 
 rex.action{
@@ -37,8 +37,9 @@ rex.action{
       rex.call("session.focus_block", { session_id = found.session_id, block_id = t.block })
     elseif t.block and not t.background then
       -- Stop the held process so only one process writes the conversation.
-      rex.exec({ "/bin/sh", "-c", 'kill "$1"; while kill -0 "$1" 2>/dev/null; do sleep 0.1; done', "_",
-        tostring(t.pid) }, { timeout = 2 })
+      local wait = rex.exec({ "/bin/sh", "-c", 'kill "$1"; while kill -0 "$1" 2>/dev/null; do sleep 0.1; done',
+        "_", tostring(t.pid) }, { timeout = 2 })
+      if wait.timed_out then rex.exec({ "kill", "-9", tostring(t.pid) }) end
     end
 
     local win = found and found.window_id or assert(rex.session.new_window{
