@@ -1,5 +1,4 @@
 #!/bin/sh
-# Usage: spawn.sh SLUG main|stack|none < brief
 set -eu
 
 [ $# -eq 2 ] || { echo "usage: spawn.sh SLUG main|stack|none < brief" >&2; exit 2; }

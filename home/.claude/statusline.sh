@@ -2,8 +2,8 @@
 # Claude Code status line: model (effort) · ctx tokens · session and weekly usage, with time to reset.
 # Input is the session JSON on stdin: https://code.claude.com/docs/en/statusline
 exec jq -r '
-  # 12345 -> "12.3k", 12000 -> "12.0k"
-  def k: "\(. / 1000 * 10 | round / 10)k" | if test("\\.") then . else sub("k$"; ".0k") end;
+  # 12345 -> "12.3k"
+  def k: (. / 100 | round) as $t | "\($t / 10 | floor).\($t % 10)k";
 
   # seconds until an epoch time, as "2d 3h", "4h 5m" or "6m"
   def left:

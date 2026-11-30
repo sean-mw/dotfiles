@@ -1,6 +1,6 @@
 vim.g.mapleader = " "
 
-vim.opt.clipboard = "unnamedplus"
+vim.o.clipboard = "unnamedplus"
 
 -- nvim-tree replaces netrw
 vim.g.loaded_netrw = 1
