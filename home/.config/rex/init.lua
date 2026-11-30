@@ -20,7 +20,6 @@ rex.action{
     local t = id and by_id[id]
     if not t then return end
 
-    -- A block held for undo after its tab closed doesn't resolve.
     local found = t.block and rex.call("target.resolve", { kinds = { "block" }, queries = { t.block },
       scope = { session = t.block } }).results[1].target
     if found then
