@@ -25,7 +25,7 @@ rex.action{
       -- Rex holds a closed tab's process for a minute of undo, so it still looks open.
       if t.block and not found_by_id[t.id] then
         t.icon = "clock"
-        if not t.background then t.detail = "closed" end
+        if not t.background then t.detail = t.age end
       end
     end
 

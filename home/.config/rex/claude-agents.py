@@ -76,11 +76,13 @@ for f in files:
             or (agent and agent.get("name")) or prompt[:60])
     if not name:
         continue
+    ago = age(os.path.getmtime(f))
     out.append({
         "id": sid,
         "title": name,
         "subtitle": cwd.replace(home, "~", 1) + "  ·  " + prompt[:80],
-        "detail": "open" if interactive else agent["status"] if agent else age(os.path.getmtime(f)),
+        "detail": "open" if interactive else agent["status"] if agent else ago,
+        "age": ago,
         "icon": "terminal" if block else "clock",
         "cwd": cwd,
         "block": block,
