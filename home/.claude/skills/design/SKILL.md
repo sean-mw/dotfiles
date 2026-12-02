@@ -24,4 +24,4 @@ Agree with the user on the approach before building. Work from the conversation,
 
 7. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they say to see their comments, read and answer them with ArtifactComments. Republish the same file so the artifact updates in place. Repeat until they approve.
 
-8. **Build** in this session once approved. If the plan needs a material change, stop, republish the design with the change and ask again. Note small deviations in the PR.
+8. **Build** in this session once approved. The design is a starting point, not a contract. When building turns up a better approach, change course rather than patching around the old one: republish the design with what changed and why, and ask before going further. Note small deviations in the PR.
