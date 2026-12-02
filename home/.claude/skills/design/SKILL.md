@@ -1,9 +1,11 @@
 ---
 name: design
-description: Align with the user on what to build and how, then publish a short design as an artifact for their approval. Use before building anything non-trivial, meaning several files, a new interface or dependency, a real choice between approaches, or a change that's hard to undo. Skip it when the user says to just do it.
+description: Align with the user on what to build and how, then publish a short design as an artifact for their approval. Use before building any change that isn't trivial, since a short design is often easier to read than a diff. Skip it for trivial changes or when the user says to just do it.
 ---
 
 Agree with the user on the approach before building. Work from the conversation, not arguments.
+
+Scale to the task. A small change gets a design of a few lines and skips steps 2 and 3.
 
 1. **Research.** Read the code and anything the user linked. Finding facts is your job, never the user's.
 
