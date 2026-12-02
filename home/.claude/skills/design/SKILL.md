@@ -5,15 +5,15 @@ description: Align with the user on what to build and how, then publish a short 
 
 Agree with the user on the approach before building. Work from the conversation, not arguments.
 
-Scale to the task. A small change gets a design of a few lines and skips steps 2, 3 and 6.
+Scale to the task. A small change gets a design of a few lines and skips Shape, Prototype and Attack.
 
 1. **Research.** Finding facts is your job, never the user's. Look for what already solves the problem, in this order: the codebase's own pieces, dependencies already installed, established libraries and tools. Write something new only for a reason you can state. For anything bigger than a small change, keep your context clean: run subagents in parallel, one on the codebase and one on prior art, each returning a short summary.
 
-2. **Shape.** Sketch two different approaches. For a big or contested task, have 2 or 3 subagents each propose one without seeing the others, and keep the best two. Prefer reuse, then the approach where each piece of state has one owner and callers need to know least. For code others will call, start from how a caller uses it.
+2. **Shape.** Sketch two different approaches. For a big or contested task, have 2 or 3 subagents each propose one without seeing the others, and keep the best two. An approach the user already proposed is a candidate too, judged the same way. Don't ask them for one. Prefer reuse, then the approach where each piece of state has one owner and callers need to know least. For code others will call, start from how a caller uses it.
 
 3. **Prototype.** Settle any question an experiment can answer with a throwaway prototype in the scratchpad, and decide from what you saw. Only preference and product calls go to the user.
 
-4. **Grill.** If the goal is unclear, or a gap is too open to recommend an answer, ask in rounds as `~/.claude/skills/grill-me/SKILL.md` describes. Usually there's nothing to ask here.
+4. **Grill.** If the goal is unclear, run `~/.claude/skills/grill-me/SKILL.md` on what to build: the goal, constraints and what done looks like. Leave how to build it to the design.
 
 5. **Write.** Copy [template.html](template.html) to the scratchpad and fill it in. Its comments say what each section holds.
    - It holds only the plan to execute. Research, discussion history and rejected ideas stay out, except the runner-up approach in one line.
@@ -26,6 +26,6 @@ Scale to the task. A small change gets a design of a few lines and skips steps 2
 
 7. **Publish** the file with the Artifact tool, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait.
 
-8. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they say to see their comments, read and answer them with ArtifactComments. Republish the same file so the artifact updates in place. Repeat until they approve.
+8. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they say to see their comments, read and answer them with ArtifactComments. When they suggest another approach, compare it with the current one on the same criteria, prototyping if an experiment can settle it, and recommend one. Republish the same file so the artifact updates in place. Repeat until they approve.
 
 9. **Build** in this session once approved. The design is a starting point, not a contract. When building turns up a better approach, change course rather than patching around the old one: republish the design with what changed and why, and ask before going further. Note small deviations in the PR.
