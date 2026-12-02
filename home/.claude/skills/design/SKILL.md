@@ -23,7 +23,7 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
    - **Not doing** (optional): non-goals and ideas for later, one line each with why.
    - **Sources** (optional): links to research, earlier artifacts and transcripts.
 
-   Add a `mermaid` diagram where it shows the structure or flow faster than prose. Then:
+   Add a `mermaid` diagram where it shows the structure or flow faster than prose. Keep it tight:
    - It holds only the plan to execute. Research, discussion history and rejected ideas stay out, except the runner-up approach in one line.
    - Every line changes what gets built or how it's checked.
    - Anything you inferred rather than heard becomes a decision with your recommendation.
