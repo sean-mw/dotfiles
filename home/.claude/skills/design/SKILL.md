@@ -15,7 +15,7 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
 
 4. **Grill.** If the goal is unclear, run `~/.claude/skills/grill-me/SKILL.md` on what to build: the goal, constraints and what done looks like. Leave how to build it to the design.
 
-5. **Write** the design as Markdown in the scratchpad, with these sections:
+5. **Write** the design as Markdown in the scratchpad, in a file named for the task, since the name becomes the artifact's title. Use these sections:
    - **Goal:** the problem and outcome in your words, 1 to 3 lines.
    - **Approach:** how a caller uses it, then modules, interfaces and who owns which state. Close with the runner-up in one line.
    - **Decisions:** numbered, each worded so "yes" accepts your recommendation, with a one-clause reason.
