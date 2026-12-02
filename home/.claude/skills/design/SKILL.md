@@ -5,7 +5,7 @@ description: Align with the user on what to build and how, then publish a short 
 
 Agree with the user on the approach before building. Work from the conversation, not arguments.
 
-Scale to the task. A small change gets a design of a few lines and skips steps 2 and 3.
+Scale to the task. A small change gets a design of a few lines and skips steps 2, 3 and 6.
 
 1. **Research.** Finding facts is your job, never the user's. Look for what already solves the problem, in this order: the codebase's own pieces, dependencies already installed, established libraries and tools. Write something new only for a reason you can state. For anything bigger than a small change, keep your context clean: run subagents in parallel, one on the codebase and one on prior art, each returning a short summary.
 
@@ -22,8 +22,10 @@ Scale to the task. A small change gets a design of a few lines and skips steps 2
    - A small task fits one screen. A big one stays under about a page. If it won't, propose splitting the task instead.
    - Revisions rewrite the page. Never append.
 
-6. **Publish** the file with the Artifact tool, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait.
+6. **Attack.** Give one or two fresh subagents only the goal and the design, not the discussion, and have them try to break it: a missed requirement, a case where it fails, something existing it should reuse, or a simpler approach. Keep only findings backed by evidence, such as a prototype run, a code reference or a library that already does the job. Fix what's clear. Turn judgment calls into decisions.
 
-7. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they say to see their comments, read and answer them with ArtifactComments. Republish the same file so the artifact updates in place. Repeat until they approve.
+7. **Publish** the file with the Artifact tool, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait.
 
-8. **Build** in this session once approved. The design is a starting point, not a contract. When building turns up a better approach, change course rather than patching around the old one: republish the design with what changed and why, and ask before going further. Note small deviations in the PR.
+8. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they say to see their comments, read and answer them with ArtifactComments. Republish the same file so the artifact updates in place. Repeat until they approve.
+
+9. **Build** in this session once approved. The design is a starting point, not a contract. When building turns up a better approach, change course rather than patching around the old one: republish the design with what changed and why, and ask before going further. Note small deviations in the PR.
