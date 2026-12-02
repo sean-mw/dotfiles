@@ -7,9 +7,9 @@ Agree with the user on the approach before building. Work from the conversation,
 
 Scale to the task. A small change gets a design of a few lines and skips steps 2 and 3.
 
-1. **Research.** Read the code and anything the user linked. Finding facts is your job, never the user's.
+1. **Research.** Finding facts is your job, never the user's. Look for what already solves the problem, in this order: the codebase's own pieces, dependencies already installed, established libraries and tools. Write something new only for a reason you can state. For anything bigger than a small change, keep your context clean: run subagents in parallel, one on the codebase and one on prior art, each returning a short summary.
 
-2. **Shape.** Sketch two different approaches. Prefer the one where each piece of state has one owner and callers need to know least. For code others will call, start from how a caller uses it.
+2. **Shape.** Sketch two different approaches. For a big or contested task, have 2 or 3 subagents each propose one without seeing the others, and keep the best two. Prefer reuse, then the approach where each piece of state has one owner and callers need to know least. For code others will call, start from how a caller uses it.
 
 3. **Prototype.** Settle any question an experiment can answer with a throwaway prototype in the scratchpad, and decide from what you saw. Only preference and product calls go to the user.
 
