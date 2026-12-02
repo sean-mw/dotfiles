@@ -1,0 +1,27 @@
+---
+name: design
+description: Align with the user on what to build and how, then publish a short design as an artifact for their approval. Use before building anything non-trivial, meaning several files, a new interface or dependency, a real choice between approaches, or a change that's hard to undo. Skip it when the user says to just do it.
+---
+
+Agree with the user on the approach before building. Work from the conversation, not arguments.
+
+1. **Research.** Read the code and anything the user linked. Finding facts is your job, never the user's.
+
+2. **Shape.** Sketch two different approaches. Prefer the one where each piece of state has one owner and callers need to know least. For code others will call, start from how a caller uses it.
+
+3. **Prototype.** Settle any question an experiment can answer with a throwaway prototype in the scratchpad, and decide from what you saw. Only preference and product calls go to the user.
+
+4. **Grill.** If the goal is unclear, or a gap is too open to recommend an answer, ask in rounds as `~/.claude/skills/grill-me/SKILL.md` describes. Usually there's nothing to ask here.
+
+5. **Write.** Copy [template.html](template.html) to the scratchpad and fill it in. Its comments say what each section holds.
+   - It holds only the plan to execute. Research, discussion history and rejected ideas stay out, except the runner-up approach in one line.
+   - Every line changes what gets built or how it's checked.
+   - Anything you inferred rather than heard becomes a decision with your recommendation.
+   - A small task fits one screen. A big one stays under about a page. If it won't, propose splitting the task instead.
+   - Revisions rewrite the page. Never append.
+
+6. **Publish** the file with the Artifact tool, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait.
+
+7. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they say to see their comments, read and answer them with ArtifactComments. Republish the same file so the artifact updates in place. Repeat until they approve.
+
+8. **Build** in this session once approved. If the plan needs a material change, stop, republish the design with the change and ask again. Note small deviations in the PR.
