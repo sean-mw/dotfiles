@@ -17,13 +17,13 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
 
 5. **Write** the design as an HTML page in the scratchpad, following the `artifact-design` skill. Give it a `<title>` naming the task. Use these sections:
    - **Goal:** the problem and outcome in your words, 1 to 3 lines.
-   - **Approach:** how a caller uses it, then modules, interfaces and who owns which state. Close with the runner-up in one line.
+   - **Approach:** how a caller uses it, then modules, interfaces and who owns which state, with an inline SVG diagram (per the `artifact-diagramming` skill) where it shows structure or flow faster than prose. Close with the runner-up in one line.
    - **Decisions:** numbered, each worded so "yes" accepts your recommendation, with a one-clause reason.
    - **How we'll know it works** (optional): testable success criteria, checked by tests, invariants or types written before building, at the highest and fewest seams. TLA+ only for concurrency or protocol designs. Lean, Dafny or Verus only for a critical pure core.
    - **Not doing** (optional): non-goals and ideas for later, one line each with why.
    - **Sources** (optional): links to research, earlier artifacts and transcripts.
 
-   Add an inline SVG diagram, following the `artifact-diagramming` skill, where it shows the structure or flow faster than prose. Keep it tight:
+   Keep the whole page tight:
    - It holds only the plan to execute. Research, discussion history and rejected ideas stay out, except the runner-up approach in one line.
    - Every line changes what gets built or how it's checked.
    - Anything you inferred rather than heard becomes a decision with your recommendation.
