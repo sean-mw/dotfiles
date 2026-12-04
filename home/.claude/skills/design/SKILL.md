@@ -35,6 +35,6 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
 
 7. **Publish** the page with the Artifact tool as a plain HTML page, not a Docs or other typed artifact, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait for the user's reply, even if a handoff brief says to build freely.
 
-8. **Revise.** The user replies by number, and "yes" accepts every recommendation. When they suggest another approach, compare it with the current one on the same criteria, prototyping if an experiment can settle it, and recommend one. Republish the same file so the artifact updates in place. Repeat until they approve.
+8. **Revise.** The user replies by number, and "yes" accepts every recommendation. When an answer changes the design, recheck the decisions that depend on it. When they suggest another approach, compare it with the current one on the same criteria, prototyping if an experiment can settle it, and recommend one. Republish the same file so the artifact updates in place. Repeat until they approve.
 
 9. **Build** in this session once approved. The design is a starting point, not a contract. When building turns up a better approach, change course rather than patching around the old one: republish the design with what changed and why, and ask before going further. Report small deviations when you finish, and in the PR if there is one.
