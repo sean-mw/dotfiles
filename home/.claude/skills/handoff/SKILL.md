@@ -15,7 +15,7 @@ Hand off the task the user describes to a new agent, so it stays out of this ses
 
    If it's unclear which applies, ask the user.
 
-3. **Skill.** If the user's request starts with a slash command, e.g. `/handoff /design add dark mode`, the new session runs that command with the brief as its arguments. Pass it through as written. Don't add one yourself.
+3. **Skill.** If the user's request starts with a slash command, e.g. `/handoff /design add dark mode`, the new session runs that command with the brief as its arguments. Pass it through as written and don't run it in this session. Don't add one yourself.
 
 4. **Brief.** The new agent knows nothing of this conversation. Write what you already know. Don't research beyond what's needed to point at the right places. The new agent does the digging. Leave out sections with nothing in them.
 
