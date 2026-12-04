@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 
-[ $# -eq 2 ] || { echo "usage: spawn.sh SLUG main|stack|none < brief" >&2; exit 2; }
+[ $# -eq 3 ] || { echo "usage: spawn.sh SLUG main|stack|none design|build < brief" >&2; exit 2; }
 slug=$1
 base=$2
+mode=$3
 brief=$(cat)
 [ -n "$brief" ] || { echo "spawn.sh: empty brief on stdin" >&2; exit 2; }
 
@@ -14,6 +15,17 @@ case $base in
   stack) set -- -w "$slug" --settings '{"worktree":{"baseRef":"head"}}' ;;
   none) set -- ;;
   *) echo "spawn.sh: base must be main, stack or none" >&2; exit 2 ;;
+esac
+
+case $mode in
+  # /design is user-invoked only, so point at the file instead.
+  design) brief="$brief
+
+## Design first
+Before building, read ~/.claude/skills/design/SKILL.md and follow it. Wait for
+the user to approve the design before building." ;;
+  build) ;;
+  *) echo "spawn.sh: mode must be design or build" >&2; exit 2 ;;
 esac
 
 brief="$brief

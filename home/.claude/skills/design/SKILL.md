@@ -1,6 +1,7 @@
 ---
 name: design
-description: Align with the user on what to build and how, then publish a short HTML design as an artifact for their approval. Use before building any change that isn't trivial, such as a new feature, module or API, a change across several files, anything with more than one reasonable approach or unclear requirements, and whenever the user asks for a design or plan. Small changes still get a few-line design, since it's easier to read than a diff. Skip it for typos, renames, config tweaks, or when the user says to just do it.
+description: Align with the user on what to build and how, then publish a short HTML design as an artifact for their approval.
+disable-model-invocation: true
 ---
 
 Agree with the user on the approach before building. Take the task from the conversation, and from arguments if any were given.
