@@ -15,9 +15,7 @@ Hand off the task the user describes to a new agent, so it stays out of this ses
 
    If it's unclear which applies, ask the user.
 
-3. **Mode.** Pick one:
-   - `design`: the new agent runs /design and waits for approval before building. Use it for coding work bigger than a small change: a new feature, module or API, a change across several files, or anything with more than one reasonable approach or unclear requirements.
-   - `build`: the new agent builds right away. Use it for small fixes, typos, config tweaks, work with no code to build, or when the user says to just do it.
+3. **Skill.** If the user's request starts with a slash command, e.g. `/handoff /design add dark mode`, the new session runs that command with the brief as its arguments. Pass it through as written. Don't add one yourself.
 
 4. **Brief.** The new agent knows nothing of this conversation. Write what you already know. Don't research beyond what's needed to point at the right places. The new agent does the digging. Leave out sections with nothing in them.
 
@@ -47,9 +45,9 @@ Hand off the task the user describes to a new agent, so it stays out of this ses
 5. **Spawn.** Run from the current directory, with the brief on stdin. The script adds the ground rules and a pointer to this session's transcript.
 
    ```sh
-   ~/.claude/skills/handoff/spawn.sh <slug> <base> <mode> <<'BRIEF'
+   ~/.claude/skills/handoff/spawn.sh <slug> <base> [/skill] <<'BRIEF'
    <brief>
    BRIEF
    ```
 
-6. **Report** in one line: the slug, base and mode, e.g. "Spawned `fix-login-redirect` (worktree off main, design first)." Then return to what you were doing.
+6. **Report** in one line: the slug, base and skill if any, e.g. "Spawned `fix-login-redirect` (worktree off main, /design)." Then return to what you were doing.
