@@ -31,7 +31,7 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
    - A small task fits one screen. A big one stays under about a page. If it won't, propose splitting the task instead.
    - Revisions rewrite the page. Never append.
 
-6. **Attack.** Give one or two fresh subagents only the goal and the design, not the discussion, and have them try to break it: a missed requirement, a case where it fails, something existing it should reuse, or a simpler approach. Keep only findings backed by evidence, such as a prototype run, a code reference or a library that already does the job. Fix what's clear. Turn judgment calls into decisions.
+6. **Attack.** Give one or two fresh subagents only the goal and the design, not the discussion, and have them try to break it: a missed requirement, a case where it fails, something existing it should reuse, or a simpler approach. Have them back each finding with evidence where they can, such as a prototype run, a code reference or a library that already does the job, and otherwise with a concrete argument. Check what you can, prototyping when it's cheap. Drop only findings that are vague or that your check disproved. Fix what's clear. A simpler approach you can't rule out becomes a decision with your recommendation.
 
 7. **Publish** the page with the Artifact tool as a plain HTML page, not a Docs or other typed artifact, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait, even in a handed-off session: ground rules that allow building aren't approval of this design.
 
