@@ -22,7 +22,7 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
    - **Decisions:** numbered, each worded so "yes" accepts your recommendation, with a one-clause reason.
    - **How we'll know it works** (optional): testable success criteria, checked by tests, invariants or types written before building, at the highest and fewest seams. TLA+ only for concurrency or protocol designs. Lean, Dafny or Verus only for a critical pure core.
    - **Not doing** (optional): non-goals and ideas for later, one line each with why.
-   - **Sources** (optional): links to research, earlier artifacts and transcripts.
+   - **Sources** (skip for a small change): links to the research, prototypes, earlier artifacts and transcripts the design relies on.
 
    Keep the whole page tight:
    - It holds only the plan to execute. Research, discussion history and rejected ideas stay out, except the runner-up.
