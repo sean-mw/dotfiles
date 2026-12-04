@@ -16,9 +16,9 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
 
 4. **Prototype.** Settle any question that would change the design and that an experiment can answer with a throwaway prototype in the scratchpad, and decide from what you saw. Only preference and product calls go to the user.
 
-5. **Write** the design as an HTML page in the scratchpad, following the artifact design skill if one is available. Give it a `<title>` naming the task. Use these sections:
+5. **Write** the design as an HTML page in the scratchpad. Read the artifact guide first. Give it a `<title>` naming the task. Use these sections:
    - **Goal:** the problem and outcome in your words, 1 to 3 lines.
-   - **Approach:** how a caller uses it, then modules, interfaces and who owns which state. No code beyond a short usage example. Add an inline SVG diagram (per the artifact diagram skill if one is available) where it shows structure or flow faster than prose. If Shape produced a runner-up, close with it in one line saying why it lost.
+   - **Approach:** how a caller uses it, then modules, interfaces and who owns which state. No code beyond a short usage example. Add an inline SVG diagram where it shows structure or flow faster than prose. If Shape produced a runner-up, close with it in one line saying why it lost.
    - **Decisions:** numbered, each worded so "yes" accepts your recommendation, with a one-clause reason.
    - **How we'll know it works** (optional): testable success criteria, checked by tests, invariants or types written before building, at the highest and fewest seams. TLA+ only for concurrency or protocol designs. Lean, Dafny or Verus only for a critical pure core.
    - **Not doing** (optional): non-goals and ideas for later, one line each with why.
