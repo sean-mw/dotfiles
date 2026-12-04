@@ -16,9 +16,9 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
 
 4. **Prototype.** Settle any question that would change the design and that an experiment can answer with a throwaway prototype in the scratchpad, and decide from what you saw. Only preference and product calls go to the user.
 
-5. **Write** the design as an HTML page in the scratchpad, following the `artifact-design` skill. Give it a `<title>` naming the task. Use these sections:
+5. **Write** the design as an HTML page in the scratchpad, following the artifact design skill if one is available. Give it a `<title>` naming the task. Use these sections:
    - **Goal:** the problem and outcome in your words, 1 to 3 lines.
-   - **Approach:** how a caller uses it, then modules, interfaces and who owns which state. No code beyond a short usage example. Add an inline SVG diagram (per the `artifact-diagramming` skill) where it shows structure or flow faster than prose. If Shape produced a runner-up, close with it in one line saying why it lost.
+   - **Approach:** how a caller uses it, then modules, interfaces and who owns which state. No code beyond a short usage example. Add an inline SVG diagram (per the artifact diagram skill if one is available) where it shows structure or flow faster than prose. If Shape produced a runner-up, close with it in one line saying why it lost.
    - **Decisions:** numbered, each worded so "yes" accepts your recommendation, with a one-clause reason.
    - **How we'll know it works** (optional): testable success criteria, checked by tests, invariants or types written before building, at the highest and fewest seams. TLA+ only for concurrency or protocol designs. Lean, Dafny or Verus only for a critical pure core.
    - **Not doing** (optional): non-goals and ideas for later, one line each with why.
@@ -27,13 +27,13 @@ Scale to the task. A small change gets a design of a few lines and skips Shape, 
    Keep the whole page tight:
    - It holds only the plan to execute. Research, discussion history and rejected ideas stay out, except the runner-up.
    - Every line changes what gets built or how it's checked.
-   - Anything the user didn't tell you directly, including claims in a handoff brief, becomes a decision with your recommendation.
+   - Anything you assumed rather than verified or heard from the user, including claims in a handoff brief, becomes a decision with your recommendation.
    - A small task fits one screen. A big one stays under about a page. If it won't, propose splitting the task instead.
    - Revisions rewrite the page. Never append.
 
 6. **Attack.** Give one or two fresh subagents only the goal and the design, not the discussion, and have them try to break it: a missed requirement, a case where it fails, something existing it should reuse, or a simpler approach. Have them back each finding with evidence where they can, such as a prototype run, a code reference or a library that already does the job, and otherwise with a concrete argument. Check what you can, prototyping when it's cheap. Drop only findings that are vague or that your check disproved. Fix what's clear. A simpler approach you can't rule out becomes a decision with your recommendation.
 
-7. **Publish** the page with the Artifact tool as a plain HTML page, not a Docs or other typed artifact, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait for the user's reply, even if a handoff brief says to build freely.
+7. **Publish** the page as a private artifact, a plain HTML page and not a Docs or other typed artifact, then open it for the user. In chat, post the link and the decisions as one line each, numbered as on the page, so the user can answer without switching windows. Then stop and wait for the user's reply, even if a handoff brief says to build freely.
 
 8. **Revise.** The user replies by number, and "yes" accepts every recommendation. When an answer changes the design, recheck the decisions that depend on it. When they suggest another approach, compare it with the current one on the same criteria, prototyping if an experiment can settle it, and recommend one. Republish the same file so the artifact updates in place. Repeat until they approve.
 
