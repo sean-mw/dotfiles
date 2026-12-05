@@ -3,12 +3,6 @@
     "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
   },
   "model": "opus",
-  "permissions": {
-    "allow": [
-      "Bash(git worktree remove --force *.claude/worktrees/agent-*)",
-      "Bash(git branch -D worktree-agent-*)"
-    ]
-  },
   "hooks": {
     "SessionStart": [
       {
