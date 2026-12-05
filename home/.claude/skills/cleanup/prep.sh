@@ -8,14 +8,16 @@ root=$2
 git checkout -q --detach "$snapshot"
 
 # Ignored dirs like node_modules make the worktree runnable. Copy-on-write
-# where the filesystem allows, so a large one costs little time or disk.
+# keeps a large one cheap in time and disk.
 git -C "$root" ls-files --others --ignored --exclude-standard --directory |
 while IFS= read -r path; do
   path=${path%/}
-  case $path in .claude/worktrees | .claude/worktrees/*) continue ;; esac
+  # .claude holds agent worktrees, this one included.
+  case $path in .claude | .claude/*) continue ;; esac
   [ -e "$path" ] && continue
   mkdir -p "$(dirname "$path")"
-  cp -c -R "$root/$path" "$path" 2>/dev/null ||
-    cp -R --reflink=auto "$root/$path" "$path" 2>/dev/null ||
+  cp -c -R "$root/$path" "$path" 2>/dev/null || {
+    rm -rf "$path"
     cp -R "$root/$path" "$path"
+  }
 done

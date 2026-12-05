@@ -3,6 +3,22 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+index=$(mktemp)
+trap 'rm -f "$index"' EXIT
+
+snapshot=
+if [ -n "$root" ]; then
+  # A commit of the tree as it is, untracked files included, that reviewers
+  # check out in their own worktrees. A temp index leaves the user's alone.
+  cp "$(git rev-parse --git-path index)" "$index" 2>/dev/null || rm -f "$index"
+  GIT_INDEX_FILE=$index git add -A
+  tree=$(GIT_INDEX_FILE=$index git write-tree)
+  if head=$(git rev-parse -q --verify HEAD); then
+    snapshot=$(git commit-tree "$tree" -p "$head" -m "review snapshot")
+  else
+    snapshot=$(git commit-tree "$tree" -m "review snapshot")
+  fi
+fi
 
 if [ $# -gt 0 ]; then
   diff=$(for f in "$@"; do
@@ -13,40 +29,22 @@ if [ $# -gt 0 ]; then
   done)
   files=$(printf '%s\n' "$@")
 else
-  [ -n "$root" ] || { echo "collect.sh: not in a git repo, pass the paths to review" >&2; exit 2; }
-  cd "$root"
-  for ref in "$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true)" origin/main origin/master main master; do
-    [ -n "$ref" ] && git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
-    ref=
+  [ -n "$snapshot" ] || { echo "collect.sh: not in a git repo, pass the paths to review" >&2; exit 2; }
+  for ref in origin/HEAD origin/main origin/master main master HEAD; do
+    git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
   done
   # Basing on origin's default branch keeps unpushed commits in scope, even on main.
-  base=$(git merge-base HEAD "${ref:-HEAD}" 2>/dev/null) || { echo "collect.sh: no merge base with ${ref:-HEAD}" >&2; exit 2; }
-  untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard)
-  diff=$(
-    git --no-pager diff --no-color -M "$base"
-    printf '%s\n' "$untracked" | while IFS= read -r f; do
-      # Exit 1 only means the files differ.
-      if [ -n "$f" ]; then git --no-pager diff --no-color --no-index /dev/null "$f" || [ $? -eq 1 ]; fi
-    done
-  )
-  files=$(git -c core.quotePath=false diff --name-only -M "$base"; printf '%s\n' "$untracked")
+  base=$(git merge-base "$snapshot" "$ref" 2>/dev/null) || { echo "collect.sh: no merge base with $ref" >&2; exit 2; }
+  diff=$(git --no-pager diff --no-color -M "$base" "$snapshot")
+  files=$(git -c core.quotePath=false diff --name-only -M "$base" "$snapshot")
 fi
 
 [ -n "$diff" ] || { echo "collect.sh: nothing to review" >&2; exit 1; }
 
-if [ -n "$root" ]; then
-  # A commit of the tree as it is, untracked files included, that reviewers
-  # check out in their own worktrees. A temp index leaves the user's alone.
-  index=$(mktemp)
-  cp "$(git rev-parse --git-path index)" "$index" 2>/dev/null || true
-  GIT_INDEX_FILE=$index git add -A
-  snapshot=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -p HEAD -m "review snapshot")
-  rm -f "$index"
-  echo "== snapshot $snapshot"
-fi
-
 code=
 printf '%s\n' "$files" | grep -qviE '\.(md|mdx|txt|html)$|^$' && code=1
+
+[ -n "$snapshot" ] && echo "== snapshot $snapshot"
 
 echo "== lenses"
 # A repo lens replaces the global lens of the same name.
