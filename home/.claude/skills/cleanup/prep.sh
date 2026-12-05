@@ -20,4 +20,16 @@ while IFS= read -r path; do
     rm -rf "$path"
     cp -R "$root/$path" "$path" || echo "prep.sh: could not copy $path" >&2
   }
+  # A copy that names the root, like a venv or a build cache, would still read
+  # or write the user's files. Drop the top part holding it and let the
+  # reviewer rebuild that.
+  { grep -rlF -- "$root" "$path"; find "$path" -lname "$root/*"; } 2>/dev/null |
+  while IFS= read -r hit; do
+    rest=${hit#"$path"/}
+    [ "$hit" = "$path" ] && echo "$path" || echo "$path/${rest%%/*}"
+  done | sort -u |
+  while IFS= read -r drop; do
+    rm -rf "$drop"
+    echo "prep.sh: skipped $drop, it points at $root. Rebuild it if you need it." >&2
+  done
 done
