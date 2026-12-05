@@ -15,7 +15,9 @@ Hand off the task the user describes to a new agent, so it stays out of this ses
 
    If it's unclear which applies, ask the user.
 
-3. **Brief.** The new agent knows nothing of this conversation. Write what you already know. Don't research beyond what's needed to point at the right places. The new agent does the digging. Leave out sections with nothing in them.
+3. **Skill.** If the user's request starts with a slash command, e.g. `/handoff /design add dark mode`, the new session runs that command with the brief as its arguments. Pass it through as written and don't run it in this session. Don't add one yourself.
+
+4. **Brief.** The new agent knows nothing of this conversation. Write what you already know. Don't research beyond what's needed to point at the right places. The new agent does the digging. Leave out sections with nothing in them.
 
    ```
    # <task in one line>
@@ -40,12 +42,12 @@ Hand off the task the user describes to a new agent, so it stays out of this ses
    Questions still unsettled. Ask the user about these.
    ```
 
-4. **Spawn.** Run from the current directory, with the brief on stdin. The script adds the ground rules and a pointer to this session's transcript.
+5. **Spawn.** Run from the current directory, with the brief on stdin. The script adds the ground rules and a pointer to this session's transcript.
 
    ```sh
-   ~/.claude/skills/handoff/spawn.sh <slug> <base> <<'BRIEF'
+   ~/.claude/skills/handoff/spawn.sh <slug> <base> [/skill] <<'BRIEF'
    <brief>
    BRIEF
    ```
 
-5. **Report** in one line: the slug and base, e.g. "Spawned `fix-login-redirect` (worktree off main)." Then return to what you were doing.
+6. **Report** in one line: the slug, base and skill if any, e.g. "Spawned `fix-login-redirect` (worktree off main, /design)." Then return to what you were doing.

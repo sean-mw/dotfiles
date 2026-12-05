@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 
-[ $# -eq 2 ] || { echo "usage: spawn.sh SLUG main|stack|none < brief" >&2; exit 2; }
+[ $# -eq 2 ] || [ $# -eq 3 ] || { echo "usage: spawn.sh SLUG main|stack|none [/skill] < brief" >&2; exit 2; }
 slug=$1
 base=$2
+skill=${3:-}
 brief=$(cat)
 [ -n "$brief" ] || { echo "spawn.sh: empty brief on stdin" >&2; exit 2; }
 
@@ -14,6 +15,11 @@ case $base in
   stack) set -- -w "$slug" --settings '{"worktree":{"baseRef":"head"}}' ;;
   none) set -- ;;
   *) echo "spawn.sh: base must be main, stack or none" >&2; exit 2 ;;
+esac
+
+case $skill in
+  '' | /*) ;;
+  *) echo "spawn.sh: skill must start with /" >&2; exit 2 ;;
 esac
 
 brief="$brief
@@ -30,4 +36,4 @@ for transcript in "$HOME"/.claude/projects/*/"${CLAUDE_CODE_SESSION_ID:-none}".j
 The session that handed this off is at $transcript. Read it if you need more."
 done
 
-exec rex window new "$slug" -c "$dir" --focus=false -- claude -n "$slug" "$@" "$brief"
+exec rex window new "$slug" -c "$dir" --focus=false -- claude -n "$slug" "$@" "${skill:+$skill }$brief"

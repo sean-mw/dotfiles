@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 # bash doesn't read .zshrc
-PATH=~/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH
+PATH=~/.local/bin:/opt/homebrew/bin:$PATH
 
 command -v brew >/dev/null || bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 brew bundle
@@ -15,7 +15,7 @@ for f in .gitconfig .zshrc; do
   fi
 done
 # Real directories, so tools writing there don't write into the repo
-mkdir -p ~/.config ~/.claude/skills
+mkdir -p ~/.config ~/.claude/skills ~/.playwright
 stow home
 
 if ! git config --global --includes user.email >/dev/null; then
@@ -26,4 +26,6 @@ if ! git config --global --includes user.email >/dev/null; then
 fi
 
 command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
+command -v playwright-cli >/dev/null || npm install -g @playwright/cli@latest
+playwright-cli install --skills --global
 if command -v rex >/dev/null; then rex skill setup; fi
