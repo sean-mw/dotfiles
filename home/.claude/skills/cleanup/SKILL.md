@@ -23,4 +23,4 @@ Clean up the current work so a human reviewer can follow it fast. Fix what's cle
    Dropped: N findings shown wrong. Checks: <what ran, or "none defined">.
    ```
 
-   The user replies by number, and "yes" accepts every recommendation. Apply what they accept, then repeat steps 4, 6 and 7.
+   The user replies by number, and "yes" accepts every recommendation. Apply what they accept, then repeat steps 4, 6 and 7. If an accepted fix breaks a check, report it rather than undo it.
