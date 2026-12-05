@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Clean up the current work so it's ready for a human. Apply clear fixes yourself. Ask the user only about design or direction.
 
-1. **Collect.** Note whether `git status --porcelain` is empty, then run:
+1. **Collect.** Note whether `git status --porcelain` is empty and save its output, then run:
 
    ```sh
    ~/.claude/skills/review/collect.sh
@@ -36,9 +36,9 @@ Clean up the current work so it's ready for a human. Apply clear fixes yourself.
 
    Don't give reviewers your own account of the work. A reviewer that fails or returns nothing usable is a gap, not a pass.
 
-3. **Verify.** Spawn one general-purpose agent with all findings, the diff, and the calls already raised in earlier rounds. Tell it not to edit files, to check each finding against the code, run commands where that proves or disproves one, and return only the findings that hold, dropping any that repeat a raised call. Afterwards `git status` must be unchanged.
+3. **Verify.** Spawn one general-purpose agent with all findings, the diff, and the calls already raised in earlier rounds. Tell it not to edit files. It checks each finding against the code, runs commands where that proves or disproves one, and returns only the findings that hold, minus any that repeat a raised call. Then compare `git status --porcelain` with step 1's output. If a reviewer or the verifier changed anything, revert it and name the agent as a gap.
 
-4. **Apply.** Apply each verified finding that has one clear fix and keeps the change's intent. Anything with options, an intended change to behavior or an interface, a deleted feature, or edits across many files becomes a call for the user. Then run the checks the project defines (tests, lint, from CLAUDE.md, package scripts or a Makefile). Revert any fix that breaks a check and make it a call. If the tree was clean when /review started, commit the fixes as "Review cleanup". Don't push.
+4. **Apply.** Apply each verified finding that has one clear fix and keeps the change's intent. Anything with options, an intended change to behavior or an interface, a deleted feature, or edits across many files becomes a call for the user. Then run the checks the project defines, such as tests and lint, found in CLAUDE.md, package scripts or a Makefile. Revert any fix that breaks a check and make it a call. If the tree was clean when /review started, commit the fixes as "Review cleanup". Don't push.
 
 5. **Loop.** If this round verified any findings and fewer than 3 rounds have run, go back to step 1.
 
@@ -52,6 +52,6 @@ Clean up the current work so it's ready for a human. Apply clear fixes yourself.
    No findings: <lenses>. Verifier dropped N. Checks: <what ran, or "none defined, fixes unverified">.
    ```
 
-   Order calls by severity. Fold low-severity ones into one line. Add "Hit the 3-round cap, the lenses may need tuning" when it did, and name any gaps.
+   Order calls by severity. Fold low-severity ones into one line. Add "Hit the 3-round cap. The lenses may need tuning." when it did, and name any gaps.
 
 7. **Answers.** The user replies by number, and "yes" accepts every recommendation. Apply what they accept as in step 4, then run one final round of steps 1 to 4 and report again.

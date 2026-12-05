@@ -1,36 +1,43 @@
 #!/bin/sh
-# Prints the review scope for /review: the lens files that apply, then the
-# diff. With paths, the scope is those files instead of the branch diff.
 set -eu
 
-lens_dirs="$(dirname "$0")/lenses"
 root=$(git rev-parse --show-toplevel 2>/dev/null || true)
-[ -n "$root" ] && lens_dirs="$lens_dirs $root/.claude/review/lenses"
-
-is_text() { [ ! -s "$1" ] || grep -Iq . "$1"; }
 
 if [ $# -gt 0 ]; then
+  diff=$(for f in "$@"; do
+    if [ -f "$f" ] && grep -Iq '' "$f"; then
+      echo "--- $f"
+      cat "$f"
+    fi
+  done)
   files=$(printf '%s\n' "$@")
 else
-  [ -n "$root" ] || { echo "collect.sh: not in a git repo, pass paths" >&2; exit 2; }
+  [ -n "$root" ] || { echo "collect.sh: not in a git repo, pass the paths to review" >&2; exit 2; }
   cd "$root"
   for ref in "$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true)" main master; do
     [ -n "$ref" ] && git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
     ref=
   done
-  # With a remote base, unpushed commits on the default branch are in scope.
-  base=$(git merge-base HEAD "${ref:-HEAD}")
-  files=$( { git diff --name-only -M --diff-filter=d "$base"; git ls-files --others --exclude-standard; } | sort -u)
+  # Basing on origin's default branch keeps unpushed commits in scope, even on main.
+  base=$(git merge-base HEAD "${ref:-HEAD}") || { echo "collect.sh: no merge base with $ref" >&2; exit 2; }
+  untracked=$(git ls-files --others --exclude-standard)
+  diff=$(
+    git --no-pager diff --no-color -M "$base"
+    printf '%s\n' "$untracked" | while read -r f; do
+      if [ -n "$f" ]; then git --no-pager diff --no-color --no-index /dev/null "$f" || true; fi
+    done
+  )
+  files=$(git diff --name-only -M "$base"; printf '%s\n' "$untracked")
 fi
 
-[ -n "$files" ] || { echo "collect.sh: nothing to review" >&2; exit 1; }
+[ -n "$diff" ] || { echo "collect.sh: nothing to review" >&2; exit 1; }
 
 code=
-printf '%s\n' "$files" | grep -qvE '\.(md|mdx|txt|html)$' && code=1
+printf '%s\n' "$files" | grep -qvE '\.(md|mdx|txt|html)$|^$' && code=1
 
 echo "== lenses"
 # A repo lens replaces the global lens of the same name.
-for dir in $lens_dirs; do
+for dir in "$(dirname "$0")/lenses" "$root/.claude/review/lenses"; do
   [ -d "$dir" ] && ls "$dir"/*.md 2>/dev/null
 done | awk -F/ '{ path[$NF] = $0 } END { for (n in path) print path[n] }' | sort |
 while read -r lens; do
@@ -40,16 +47,4 @@ while read -r lens; do
 done
 
 echo "== diff"
-if [ $# -gt 0 ]; then
-  printf '%s\n' "$files" | while read -r f; do
-    [ -f "$f" ] && is_text "$f" || continue
-    echo "--- $f"
-    cat "$f"
-  done
-else
-  git --no-pager diff --no-color -M --diff-filter=d "$base"
-  git ls-files --others --exclude-standard | while read -r f; do
-    is_text "$f" || continue
-    git --no-pager diff --no-color --no-index /dev/null "$f" || true
-  done
-fi
+printf '%s\n' "$diff"
