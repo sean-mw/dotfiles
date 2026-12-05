@@ -18,13 +18,13 @@ if [ -n "$root" ]; then
 fi
 
 if [ $# -gt 0 ]; then
-  diff=$(find "$@" -type f 2>/dev/null | while IFS= read -r f; do
-    if [ ! -s "$f" ] || grep -Iq '' "$f"; then
+  files=$(find "$@" -type f -not -path '*/.git/*' 2>/dev/null || :)
+  diff=$(printf '%s\n' "$files" | while IFS= read -r f; do
+    if [ -n "$f" ] && { [ ! -s "$f" ] || grep -Iq '' "$f"; }; then
       echo "--- $f"
       cat "$f"
     fi
   done)
-  files=$(printf '%s\n' "$@")
 else
   [ -n "$snapshot" ] || { echo "collect.sh: not in a git repo, pass the paths to review" >&2; exit 2; }
   if [ -z "$head" ]; then
@@ -43,14 +43,14 @@ fi
 [ -n "$diff" ] || { echo "collect.sh: nothing to review" >&2; exit 1; }
 
 code=
-printf '%s\n' "$files" | grep -qviE '\.(md|mdx|txt|html)$|^$' && code=1
+printf '%s\n' "$files" | grep -qviE '\.(md|mdx|txt|html)$' && code=1
 
 [ -n "$snapshot" ] && echo "== snapshot $snapshot"
 
 echo "== lenses"
 # A repo lens replaces the global lens of the same name.
 for dir in "$here/lenses" ${root:+"$root/.claude/cleanup/lenses"}; do
-  [ -d "$dir" ] && ls "$dir"/*.md 2>/dev/null
+  ls "$dir"/*.md 2>/dev/null || :
 done | awk -F/ '{ path[$NF] = $0 } END { for (n in path) print path[n] }' | sort |
 while read -r lens; do
   applies=$(sed -n 's/^applies: *//p' "$lens" | head -n 1)

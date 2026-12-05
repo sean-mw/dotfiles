@@ -12,7 +12,7 @@ Clean up the current work so it's ready for a human. Apply clear fixes yourself.
    ~/.claude/skills/cleanup/collect.sh
    ```
 
-   It commits a snapshot of the tree as it is and prints its hash, then the lens files that apply, then the diff. If there's nothing to review and this conversation edited files, run it again with those paths. If there's still nothing, say so and stop.
+   It saves the tree as it is as a snapshot commit on no branch and prints its hash, then the lens files that apply, then the diff. If there's nothing to review and this conversation edited files, run it again with those paths. If there's still nothing, say so and stop.
 
 2. **Review.** Spawn one general-purpose agent per lens, all in one message, each with `isolation: "worktree"`. Outside a git repo there's no snapshot, so drop the isolation and the brief's first paragraph, and tell reviewers not to edit. Give each this brief, filled in:
 

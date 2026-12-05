@@ -18,6 +18,6 @@ while IFS= read -r path; do
   mkdir -p "$(dirname "$path")"
   cp -c -R "$root/$path" "$path" 2>/dev/null || {
     rm -rf "$path"
-    cp -R "$root/$path" "$path"
+    cp -R "$root/$path" "$path" || echo "prep.sh: could not copy $path" >&2
   }
 done
