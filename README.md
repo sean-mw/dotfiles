@@ -1,6 +1,6 @@
 # dotfiles
 
-Dotfiles for macOS and Linux. Everything in `home/` is linked into `~` with GNU
+Dotfiles for macOS. Everything in `home/` is linked into `~` with GNU
 Stow.
 
 ## Install

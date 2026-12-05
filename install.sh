@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 # bash doesn't read .zshrc
-PATH=~/.local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH
+PATH=~/.local/bin:/opt/homebrew/bin:$PATH
 
 command -v brew >/dev/null || bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 brew bundle
