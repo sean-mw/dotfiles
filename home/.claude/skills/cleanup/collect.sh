@@ -34,12 +34,23 @@ fi
 
 [ -n "$diff" ] || { echo "collect.sh: nothing to review" >&2; exit 1; }
 
+if [ -n "$root" ]; then
+  # A commit of the tree as it is, untracked files included, that reviewers
+  # check out in their own worktrees. A temp index leaves the user's alone.
+  index=$(mktemp)
+  cp "$(git rev-parse --git-path index)" "$index" 2>/dev/null || true
+  GIT_INDEX_FILE=$index git add -A
+  snapshot=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -p HEAD -m "review snapshot")
+  rm -f "$index"
+  echo "== snapshot $snapshot"
+fi
+
 code=
 printf '%s\n' "$files" | grep -qviE '\.(md|mdx|txt|html)$|^$' && code=1
 
 echo "== lenses"
 # A repo lens replaces the global lens of the same name.
-for dir in "$here/lenses" "$root/.claude/review/lenses"; do
+for dir in "$here/lenses" "$root/.claude/cleanup/lenses"; do
   [ -d "$dir" ] && ls "$dir"/*.md 2>/dev/null
 done | awk -F/ '{ path[$NF] = $0 } END { for (n in path) print path[n] }' | sort |
 while read -r lens; do
