@@ -15,7 +15,7 @@ while :; do
   if [ -n "$url" ] && [ "$url" != "$opened" ]; then
     echo "Sign in to Tailscale: $url"
     echo "About a minute after you sign in, a QR code appears. Scan it with Rex on your phone."
-    case $OSTYPE in darwin*) open "$url" ;; esac
+    open "$url"
     opened=$url
   fi
   sleep 3
