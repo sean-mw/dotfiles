@@ -6,12 +6,12 @@ disable-model-invocation: true
 
 Clean up the current work so a human reviewer can follow it fast. Fix what's clear yourself. Ask the user only about design or direction.
 
-1. Note whether `git status --porcelain` is empty, since step 6 commits only from a clean start.
-2. Run the simplify skill and let it apply its fixes.
+1. Note whether `git status --porcelain` is empty, since step 6 commits only from a clean start. Run the checks the project defines, such as tests and lint, and note which already fail.
+2. Run the simplify skill.
 3. Run the code-review skill with args `medium --fix`. Never pass `--comment`.
-4. Undo any fix from steps 2 and 3 that changes behavior or an interface, deletes a feature, or has more than one reasonable answer, and make it a call for the user. Run the checks the project defines, such as tests and lint. Revert any fix that breaks one and make it a call.
-5. Read the whole diff against the default branch as a reviewer seeing it cold. If the branch has a PR, rewrite its title and body to say what changed, why, and where to start reading. If the diff mixes unrelated changes or is too big to review in one sitting, make splitting it a call.
-6. If the tree was clean at step 1, commit the fixes as "Review cleanup". Don't push.
+4. Run the checks again. Undo any fix from steps 2 and 3 that breaks a check that passed at step 1, changes behavior or an interface, deletes a feature, or has more than one reasonable answer, and add it to Needs you. Undo a fix by reversing its own edit, never by checking out or restoring a file, which would drop the user's uncommitted work. If you undid any fix, run the checks once more.
+5. Read the whole diff against the default branch as a reviewer seeing it cold. If the branch has a PR, rewrite its title and body to say what changed, why, and where to start reading. If the diff mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
+6. If the tree was clean at step 1 and any fix remains, commit the fixes as "Review cleanup". Don't push.
 7. Report:
 
    ```
@@ -22,4 +22,4 @@ Clean up the current work so a human reviewer can follow it fast. Fix what's cle
    Checks: <what ran, or "none defined">.
    ```
 
-   The user replies by number, and "yes" accepts every recommendation. Apply what they accept.
+   The user replies by number, and "yes" accepts every recommendation. Apply what they accept, and commit it the same way if step 6 committed.
