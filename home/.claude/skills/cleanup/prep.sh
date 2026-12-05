@@ -9,7 +9,7 @@ git checkout -q --detach "$snapshot"
 
 # Ignored dirs like node_modules make the worktree runnable. Copy-on-write
 # keeps a large one cheap in time and disk.
-git -C "$root" ls-files --others --ignored --exclude-standard --directory |
+git -C "$root" -c core.quotePath=false ls-files --others --ignored --exclude-standard --directory |
 while IFS= read -r path; do
   path=${path%/}
   # .claude holds agent worktrees, this one included.

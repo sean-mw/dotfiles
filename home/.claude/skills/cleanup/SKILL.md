@@ -6,13 +6,13 @@ disable-model-invocation: true
 
 Clean up the current work so it's ready for a human. Apply clear fixes yourself. Ask the user only about design or direction.
 
-1. **Collect.** Note whether `git status --porcelain` is empty, then run:
+1. **Collect.** Note whether `git status --porcelain` is empty, since step 4 commits only from a clean start. Then run:
 
    ```sh
    ~/.claude/skills/cleanup/collect.sh
    ```
 
-   It prints a snapshot commit of the tree as it is, the lens files that apply, then the diff. If there's nothing to review and this conversation edited files, run it again with those paths. If there's still nothing, say so and stop.
+   It commits a snapshot of the tree as it is and prints its hash, then the lens files that apply, then the diff. If there's nothing to review and this conversation edited files, run it again with those paths. If there's still nothing, say so and stop.
 
 2. **Review.** Spawn one general-purpose agent per lens, all in one message, each with `isolation: "worktree"`. Outside a git repo there's no snapshot, so drop the isolation and the brief's first paragraph, and tell reviewers not to edit. Give each this brief, filled in:
 
@@ -35,12 +35,13 @@ Clean up the current work so it's ready for a human. Apply clear fixes yourself.
    Report each finding as:
    N. file:line | high, medium or low | the problem | the exact fix | why
    When the fix is a judgment call, give options (a), (b) and say which you
-   recommend. If you find nothing, say "nothing".
+   recommend. If you find nothing, say "nothing". Also report your
+   worktree path and branch.
    ```
 
    Beyond the goal and constraints, don't tell reviewers what you did or why it's right. A reviewer that fails or returns nothing usable is a gap, not a pass.
 
-3. **Verify.** Spawn one general-purpose agent with `isolation: "worktree"` and the same first paragraph. Give it all findings, the diff, and the calls for the user already raised in earlier rounds. It checks each finding against the code, runs whatever proves or disproves one, and returns only the findings that hold, minus any that repeat a raised call. Then remove every worktree this round created, one plain command each, with `git worktree remove --force <path>` and `git branch -D <branch>` for the paths and branches the agents report. Settings allow exactly these forms.
+3. **Verify.** Spawn one general-purpose agent with `isolation: "worktree"` and the same first paragraph. Give it all findings, the diff, and the calls for the user already raised in earlier rounds. It checks each finding against the code, runs whatever proves or disproves one, and returns only the findings that hold, minus any that repeat a raised call. Then remove each worktree this round created, using the path and branch its agent reports. Run `git worktree remove --force <path>` and `git branch -D <branch>` as separate plain commands, since settings allow only those forms.
 
 4. **Apply.** You're the only one who edits the user's tree. Apply each verified finding that has one clear fix and keeps the change's intent. A fix that has options, changes behavior or an interface, deletes a feature, or edits many files becomes a call for the user. Then run the checks the project defines, such as tests and lint, found in CLAUDE.md, package scripts or a Makefile. Revert any fix that breaks a check and make it a call. If the tree was clean when /cleanup started, commit the fixes as "Review cleanup". Don't push.
 
