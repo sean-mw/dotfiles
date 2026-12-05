@@ -10,10 +10,12 @@ snapshot=
 if [ -n "$root" ]; then
   # A commit of the tree as it is, untracked files included, that reviewers
   # check out in their own worktrees. A temp index leaves the user's alone.
-  cp "$(git rev-parse --git-path index)" "$index" 2>/dev/null || rm -f "$index"
+  head=$(git rev-parse -q --verify HEAD) || :
+  # Built from HEAD, not copied, so skip-worktree flags can't hide edits.
+  rm -f "$index"
+  GIT_INDEX_FILE=$index git read-tree "${head:---empty}"
   GIT_INDEX_FILE=$index git add -A
   tree=$(GIT_INDEX_FILE=$index git write-tree)
-  head=$(git rev-parse -q --verify HEAD) || :
   snapshot=$(git commit-tree "$tree" ${head:+-p "$head"} -m "review snapshot")
 fi
 
@@ -33,6 +35,7 @@ else
     for ref in origin/HEAD origin/main origin/master main master HEAD; do
       git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
     done
+    [ "$ref" = HEAD ] && echo "collect.sh: no default branch found, reviewing uncommitted changes only" >&2
     # Basing on origin's default branch keeps unpushed commits in scope, even on main.
     base=$(git merge-base "$snapshot" "$ref" 2>/dev/null) || { echo "collect.sh: no merge base with $ref" >&2; exit 2; }
   fi
