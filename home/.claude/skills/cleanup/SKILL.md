@@ -16,6 +16,7 @@ Keep tickets in a new scratchpad directory for this run.
    - PASS: read the diff and any concerns. If it doesn't fit, add your reason to the ticket's task and run it again. Weigh concerns like findings with no check.
    - STOP: judge its proposal. Change the ticket and run it again, or add it to Needs you.
    - FAIL: add it to Needs you.
+   - A finding that ends in Needs you loses its test, so the suite stays green. Name the test and its check in the item, so the human can restore it.
    - To drop a change after PASS, restore its scope files with git before the next ticket runs.
 6. **Repeat.** At the start of each pass, record `git add -A && git write-tree`. Run steps 3 to 5 again until a pass ends with the same tree hash, at most 3 passes in all. Before each pass, write every Needs you and dropped finding so far to `known.md` in the scratchpad directory, one line each, so the review leaves them out.
 7. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
