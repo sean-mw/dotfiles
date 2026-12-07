@@ -1,1 +1,1 @@
-- Test the ticket runner with `bun test/ticket.ts`. It's the suite for /cleanup.
+- Run the tests with `bun test/ticket.ts && bun test/review.ts`. That's the suite for /cleanup.
