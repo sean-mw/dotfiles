@@ -5,6 +5,7 @@
 set -eu
 
 usage() { echo "usage: run.sh fix TICKET [REASON] | accept TICKET | undo TICKET" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 2 ] || usage
 cmd=$1
 ticket=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
@@ -67,7 +68,7 @@ gate() {
 }
 
 # Runs or resumes the fixer session ($1, empty for a new one) with prompt $2,
-# and prints the session id.
+# saves its reply in $tmp/reply, and prints the session id.
 agent() {
   sid=$1 prompt=$2
   set -- Read Grep Glob
@@ -83,12 +84,14 @@ $(field check)
 $(field suite)
 $(list allow)
 EOF
+  schema=$(cat "$here/fixer.schema.json")
   if [ -n "$sid" ]; then
-    claude -p --resume "$sid" "$prompt" --output-format json --allowedTools "$@" > "$tmp/agent"
+    claude -p --resume "$sid" "$prompt" --json-schema "$schema" --output-format json --allowedTools "$@" > "$tmp/agent"
   else
-    claude -p "$prompt" --output-format json --allowedTools "$@" > "$tmp/agent"
+    claude -p "$prompt" --json-schema "$schema" --output-format json --allowedTools "$@" > "$tmp/agent"
   fi
-  jq -e '.is_error == false' "$tmp/agent" > /dev/null || { jq -r '.result // .' "$tmp/agent" >&2; exit 1; }
+  jq -e '.is_error == false and .structured_output != null' "$tmp/agent" > /dev/null || { jq -r '.result // .' "$tmp/agent" >&2; exit 1; }
+  jq '.structured_output' "$tmp/agent" > "$tmp/reply"
   jq -r '.session_id' "$tmp/agent"
 }
 
@@ -102,14 +105,21 @@ fix)
     sid='' n=0
     msg="$(cat "$ticket")
 
-You can read any file, edit only the files in scope, and run only the check, the suite and any allowed commands."
+You can read any file, edit or create only the files in scope, and run only the check, the suite and any allowed commands."
   fi
   while [ "$n" -lt "$tries" ]; do
     n=$((n + 1))
     sid=$(agent "$sid" "$msg")
     echo "$sid $n" > "$state"
+    # A stop is the fixer following the ticket, so don't retry it.
+    if [ "$(jq -r .status "$tmp/reply")" = stop ]; then
+      echo "STOP on attempt $n"
+      jq -r '.summary, "Proposal: " + .proposal' "$tmp/reply"
+      exit 3
+    fi
     if gate; then
       echo "PASS on attempt $n"
+      jq -r .summary "$tmp/reply"
       diffs
       exit 0
     fi
@@ -117,6 +127,7 @@ You can read any file, edit only the files in scope, and run only the check, the
 $(cat "$tmp/reasons")"
   done
   echo "FAIL after $tries attempts"
+  jq -r .summary "$tmp/reply"
   cat "$tmp/reasons"
   exit 1
   ;;

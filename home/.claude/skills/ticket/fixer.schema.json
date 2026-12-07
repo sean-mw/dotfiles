@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Fixer reply",
+  "type": "object",
+  "required": [
+    "status",
+    "summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "enum": [
+        "done",
+        "stop"
+      ],
+      "description": "done: you made the fix. stop: the clean fix needs a change outside scope, so you made none."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What you changed and why, or why you stopped."
+    },
+    "proposal": {
+      "type": "string",
+      "minLength": 1,
+      "description": "When you stop: the change outside scope the clean fix needs, and why."
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "stop"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "proposal"
+    ]
+  }
+}

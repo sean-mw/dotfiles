@@ -16,6 +16,7 @@ Keep tickets and other scratch files in the scratchpad.
    - Write a ticket from `~/.claude/skills/ticket/template.md`. Its scope lists only the files the fix may change. Use single commands for the check and suite.
    - Run `~/.claude/skills/ticket/run.sh fix <ticket>`. It runs a fixer that can edit only the files in scope, gates the result, and retries with the reasons, up to 3 attempts.
    - On PASS, read the diff it prints. If it fits, run `run.sh accept <ticket>`. If it doesn't, run `run.sh fix <ticket> "<your reason>"`.
+   - On STOP, the fixer found that the clean fix needs a change outside scope and made none. Judge its proposal: widen the scope and run it again, or add it to Needs you.
    - On FAIL, run `run.sh undo <ticket>` and add the finding to Needs you.
 6. **PR.** Read the whole diff against the default branch as a reviewer seeing it cold. Draft a PR title and body that say what changed, why, and where to start reading. If the diff mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
 7. **Commit.** If any change remains, commit it as "Review cleanup". If the branch has a PR, push, then set its title and body to the draft. Never force-push. Report a rejected push.
