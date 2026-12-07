@@ -14,15 +14,9 @@
           "file",
           "line",
           "summary",
-          "cause",
           "fix"
         ],
         "additionalProperties": false,
-        "dependencies": {
-          "test": [
-            "check"
-          ]
-        },
         "properties": {
           "file": {
             "type": "string",
@@ -33,19 +27,11 @@
           },
           "summary": {
             "type": "string",
-            "description": "The defect, and a concrete input or state that shows it."
-          },
-          "cause": {
-            "type": "string",
-            "description": "A short key for the root cause. Findings with the same cause share it."
+            "description": "The defect, its root cause, and a concrete input or state that shows it."
           },
           "fix": {
             "type": "string",
             "description": "The fix you propose."
-          },
-          "check": {
-            "type": "string",
-            "description": "A command that fails now and passes once fixed: an existing test or lint, or the new test below. Leave it out when no check could show the defect."
           },
           "test": {
             "type": "object",
@@ -54,7 +40,7 @@
               "content"
             ],
             "additionalProperties": false,
-            "description": "A new failing test, when no existing check shows the defect. It tests intended behavior, not current behavior.",
+            "description": "A new test that fails now because of the defect and passes once fixed. It tests intended behavior, not current behavior. Leave it out when no test could show the defect.",
             "properties": {
               "path": {
                 "type": "string"
