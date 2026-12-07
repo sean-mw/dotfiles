@@ -31,7 +31,7 @@
           },
           "fix": {
             "type": "string",
-            "description": "The fix you propose."
+            "description": "How to fix it, in a sentence or two. Describe the change, not the code."
           },
           "check": {
             "type": "string",
