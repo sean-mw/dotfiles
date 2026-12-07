@@ -10,13 +10,13 @@ Keep tickets in a new scratchpad directory for this run.
 
 1. **Start.** If `git status --porcelain` isn't empty, stop and ask the user to commit first. Find the project's suite: one command that runs its tests and lint, from CLAUDE.md, package scripts or a Makefile.
 2. **Judgment pass, once.** Run the simplify skill. If the branch changed prose files, spawn a general-purpose agent with `~/.claude/skills/cleanup/writing.md` and those files. Read the resulting diff against the goal and intent, and undo any change that doesn't fit or loses meaning.
-3. **Find.** Run `~/.claude/skills/cleanup/review.sh <suite> <scratchpad dir>`. It prints findings as JSON that `finding.schema.json` describes, drops findings its own tests disprove, and saves the new failing tests to `tests.patch` in that directory. If it fails, report the review as a gap.
+3. **Find.** Run `~/.claude/skills/cleanup/review.ts <suite> <scratchpad dir>`. It prints findings as JSON, described in its `Finding` schema, drops findings its own tests disprove, and saves the new failing tests to `tests.patch` in that directory. If it fails, report the review as a gap.
 4. **Sort.** Drop findings you can show are wrong. Group findings that share a root cause, and fix a group that points at a design flaw yourself, or add it to Needs you if it's large. Apply findings with no `check` that fit, and add the rest to Needs you. Read `tests.patch`, drop any test that encodes current rather than intended behavior and treat its finding as one with no check, then apply the rest with `git apply`.
-5. **Tickets.** For each finding with a `check`, write a ticket from `~/.claude/skills/ticket/template.md` with that check, scoped to the files the change may touch, and run `~/.claude/skills/ticket/run.sh <ticket>`:
+5. **Tickets.** For each finding with a `check`, write a ticket from `~/.claude/skills/ticket/template.md` with that check, scoped to the files the change may touch, and run `~/.claude/skills/ticket/run.ts <ticket>`:
    - PASS: read the diff and any concerns. If it doesn't fit, add your reason to the ticket's task and run it again. Weigh concerns like findings with no check.
    - STOP: judge its proposal. Change the ticket and run it again, or add it to Needs you.
    - FAIL: add it to Needs you.
-   - To drop a change after PASS, run `run.sh undo <ticket>`.
+   - To drop a change after PASS, run `run.ts undo <ticket>`.
 6. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
 7. **Commit.** If any change remains, commit it as "Review cleanup". Don't push. Shipping is the caller's job.
 8. **Report.**
