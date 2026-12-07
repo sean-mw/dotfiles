@@ -1,7 +1,5 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Review findings",
-  "description": "What a /cleanup reviewer returns. An empty findings list means none.",
   "type": "object",
   "required": [
     "findings"
@@ -15,54 +13,39 @@
         "required": [
           "file",
           "line",
-          "severity",
           "summary",
-          "failure_scenario",
-          "kind",
           "cause",
           "fix"
         ],
         "additionalProperties": false,
+        "dependencies": {
+          "test": [
+            "check"
+          ]
+        },
         "properties": {
           "file": {
             "type": "string",
-            "minLength": 1,
             "description": "Repo-relative path."
           },
           "line": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "severity": {
-            "enum": [
-              "important",
-              "pre_existing",
-              "nit"
-            ],
-            "description": "important: a bug this change adds. pre_existing: a bug already there. nit: minor."
+            "type": "integer"
           },
           "summary": {
             "type": "string",
-            "minLength": 1,
-            "description": "The defect, in one or two sentences."
+            "description": "The defect, and a concrete input or state that shows it."
           },
-          "failure_scenario": {
+          "cause": {
             "type": "string",
-            "minLength": 1,
-            "description": "Concrete inputs or state, and the wrong result."
+            "description": "A short key for the root cause. Findings with the same cause share it."
           },
-          "kind": {
-            "enum": [
-              "tool",
-              "provable",
-              "judgment"
-            ],
-            "description": "tool: an existing check (test, lint, type check) fails. provable: a new test or lint rule could show it. judgment: nothing can."
+          "fix": {
+            "type": "string",
+            "description": "The fix you propose."
           },
           "check": {
             "type": "string",
-            "minLength": 1,
-            "description": "Command that fails now and passes once fixed. Required unless kind is judgment."
+            "description": "A command that fails now and passes once fixed: an existing test or lint, or the new test below. Leave it out when no check could show the defect."
           },
           "test": {
             "type": "object",
@@ -71,60 +54,17 @@
               "content"
             ],
             "additionalProperties": false,
-            "description": "The new failing test. Required when kind is provable. It tests intended behavior, not current behavior.",
+            "description": "A new failing test, when no existing check shows the defect. It tests intended behavior, not current behavior.",
             "properties": {
               "path": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               "content": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               }
-            }
-          },
-          "cause": {
-            "type": "string",
-            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-            "description": "Short kebab-case key for the root cause. Findings with the same cause share it."
-          },
-          "fix": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The fix you propose."
-          }
-        },
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "judgment"
-                }
-              }
-            },
-            "then": {},
-            "else": {
-              "required": [
-                "check"
-              ]
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "provable"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "test"
-              ]
             }
           }
-        ]
+        }
       }
     }
   }

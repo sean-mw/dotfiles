@@ -1,6 +1,5 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Ticket reply",
   "type": "object",
   "required": [
     "status",
@@ -17,33 +16,14 @@
     },
     "summary": {
       "type": "string",
-      "minLength": 1,
-      "description": "What you changed and why, or why you stopped."
-    },
-    "proposal": {
-      "type": "string",
-      "minLength": 1,
-      "description": "When you stop: what should change instead, and why."
+      "description": "What you changed and why. If you stopped: why, and what should change instead."
     },
     "concerns": {
       "type": "array",
-      "description": "When done: a better approach than the one the ticket or its check asks for. Only real ones, each naming the alternative and the reason.",
       "items": {
-        "type": "string",
-        "minLength": 1
-      }
+        "type": "string"
+      },
+      "description": "When done: a better approach than the one the ticket or its check asks for. Only real ones, each naming the alternative and the reason."
     }
-  },
-  "if": {
-    "properties": {
-      "status": {
-        "const": "stop"
-      }
-    }
-  },
-  "then": {
-    "required": [
-      "proposal"
-    ]
   }
 }
