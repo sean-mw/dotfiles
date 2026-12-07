@@ -15,7 +15,7 @@ Keep tickets and other scratch files in the scratchpad.
 5. **Fix.** Take each tool or provable finding in turn:
    - Write a ticket from `~/.claude/skills/ticket/template.md`. Its scope lists only the files the fix may change.
    - Run `~/.claude/skills/ticket/gate.sh start <ticket>`, spawn a general-purpose agent with only the ticket, then run `gate.sh check <ticket>`.
-   - On REJECT, send the reason back to the same agent. On PASS, read the diff, and if it doesn't fit, send your reason back the same way.
+   - On REJECT, send the reason back to the same agent. On PASS, read the diff, and if it doesn't fit, send your reason back the same way. Once you accept it, run `gate.sh accept <ticket>`.
    - After 3 rejections, run `gate.sh undo <ticket>` and add the finding to Needs you.
 6. **PR.** Read the whole diff against the default branch as a reviewer seeing it cold. Draft a PR title and body that say what changed, why, and where to start reading. If the diff mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
 7. **Commit.** If any change remains, commit it as "Review cleanup". If the branch has a PR, push, then set its title and body to the draft. Never force-push. Report a rejected push.

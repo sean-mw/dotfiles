@@ -1,13 +1,16 @@
 #!/bin/sh
 # Holds a fixer to its ticket. start records the tree, check judges the
-# fixer's changes since then, undo reverts them. See template.md.
+# fixer's changes since then, undo reverts them, and accept makes the
+# current suite output the baseline for the next ticket. See template.md.
 set -eu
 
-[ $# -eq 2 ] || { echo "usage: gate.sh start|check|undo TICKET" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: gate.sh start|check|undo|accept TICKET" >&2; exit 2; }
 cmd=$1
 ticket=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
-state=$ticket.start
 cd "$(git rev-parse --show-toplevel)"
+# Kept in .git so a ticket inside the work tree doesn't see its own state.
+state=$(git rev-parse --absolute-git-dir)/gate/$(printf '%s' "$ticket" | git hash-object --stdin)
+mkdir -p "$(dirname "$state")"
 
 field() { sed -n "s/^$1: *//p" "$ticket" | head -n 1; }
 
@@ -36,6 +39,7 @@ undo)
       git restore --source="$start" --worktree -- "$f"
     else
       rm -f "$f"
+      rmdir -p "$(dirname "$f")" 2>/dev/null || :
     fi
   done
   ;;
@@ -89,8 +93,13 @@ check)
   [ -n "$fail" ] && exit 1
   echo PASS
   ;;
+accept)
+  # Without this, a later fixer could re-break what this one fixed and pass.
+  sh -c "$(field suite)" > "$(field baseline)" 2>&1 || :
+  rm -f "$state"
+  ;;
 *)
-  echo "usage: gate.sh start|check|undo TICKET" >&2
+  echo "usage: gate.sh start|check|undo|accept TICKET" >&2
   exit 2
   ;;
 esac
