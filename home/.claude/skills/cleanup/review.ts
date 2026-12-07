@@ -5,7 +5,7 @@
 // disproved and dropped.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod@4.6.7";
 
@@ -28,13 +28,15 @@ export async function main(args: string[]): Promise<number> {
     console.error("usage: review.ts SUITE DIR");
     return 2;
   }
-  const [suite, dir] = [args[0], resolve(args[1])];
+  const suite = args[0];
+  const dir = resolve(args[1]);
   const root = git("rev-parse", "--show-toplevel").stdout.trim();
   process.chdir(root);
-  mkdirSync(dir, { recursive: true });
   // Staging separates the reviewer's edits from everything before it.
   git("add", "-A");
   const untracked = () => git("ls-files", "--others", "--exclude-standard", "-z").stdout.split("\0").filter(Boolean);
+  let patch = "";
+  let findings: z.infer<typeof Finding>[] = [];
   try {
     let review: z.infer<typeof Review> | undefined;
     for await (const m of query({
@@ -42,14 +44,16 @@ export async function main(args: string[]): Promise<number> {
       options: {
         permissionMode: "default",
         settingSources: ["project"],
-        pathToClaudeCodeExecutable: spawnSync("which", ["claude"], { encoding: "utf8" }).stdout.trim(),
+        // The installed Claude Code, not the SDK's bundled copy.
+        pathToClaudeCodeExecutable: Bun.which("claude") ?? undefined,
         // Bash runs only inside the sandbox, which keeps writes in the repo.
         sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
         outputFormat: { type: "json_schema", schema: z.toJSONSchema(Review, { target: "draft-7" }) },
         canUseTool: async (tool, input) => {
+          const p = resolve(String(input.file_path));
           const ok =
             ["Read", "Grep", "Glob", "Skill", "Agent"].includes(tool) ||
-            (["Edit", "Write"].includes(tool) && resolve(String(input.file_path)).startsWith(`${root}/`));
+            (["Edit", "Write"].includes(tool) && p.startsWith(`${root}/`) && !p.startsWith(`${root}/.git/`));
           return ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Not allowed for the reviewer." };
         },
       },
@@ -60,19 +64,21 @@ export async function main(args: string[]): Promise<number> {
       }
     }
     if (!review) throw new Error("The reviewer ended without a result.");
-    const patch = git("diff").stdout + untracked().map((f) => git("diff", "--no-index", "--", "/dev/null", f).stdout).join("");
-    writeFileSync(resolve(dir, "tests.patch"), patch);
-    const findings = review.findings.filter((f) => {
+    patch = git("diff").stdout + untracked().map((f) => git("diff", "--no-index", "--", "/dev/null", f).stdout).join("");
+    findings = review.findings.filter((f) => {
       if (!f.check || spawnSync("sh", ["-c", f.check]).status !== 0) return true;
       console.error(`Disproved, its check passes: ${f.summary}`);
       return false;
     });
-    console.log(JSON.stringify({ findings }, null, 2));
-    return 0;
   } finally {
     git("restore", "--worktree", ".");
-    untracked().forEach((f) => rmSync(f, { force: true }));
+    git("clean", "-fdq");
   }
+  // Written after the clean, which would delete DIR if it were inside the repo.
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(resolve(dir, "tests.patch"), patch);
+  console.log(JSON.stringify({ findings }, null, 2));
+  return 0;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

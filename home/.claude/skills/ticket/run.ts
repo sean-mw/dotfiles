@@ -5,7 +5,7 @@
 // every attempt's transcript. See template.md.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parse, stringify } from "yaml@2.9.1";
@@ -32,6 +32,8 @@ const sh = (cmd: string) => {
   return { ok: r.status === 0, out: r.stdout + r.stderr };
 };
 const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+// The installed Claude Code, not the SDK's bundled copy.
+const claude = Bun.which("claude") ?? undefined;
 
 export async function main(args: string[]): Promise<number> {
   const [cmd, file] = args.length === 1 ? ["run", args[0]] : args;
@@ -56,16 +58,16 @@ export async function main(args: string[]): Promise<number> {
   // Failure lines with numbers stripped, so timings don't count as new failures.
   const failures = (out: string) => new Set(out.split("\n").filter((l) => /fail|error/i.test(l)).map((l) => l.replace(/[0-9][0-9.]*/g, "")));
 
-  const gate = (baseline: string) => {
+  const gate = (before: { ok: boolean; failures: Set<string> }) => {
     const reasons: string[] = [];
     const skips = diffs().split("\n").filter((l) => /^\+[^+]/.test(l) && SKIPS.test(l));
     if (skips.length) reasons.push("Added lines that skip or silence a check:", ...skips);
     const check = sh(ticket.check);
     if (!check.ok) reasons.push("The check still fails:", ...check.out.trimEnd().split("\n").slice(-20));
     const suite = sh(ticket.suite);
-    if (!suite.ok) {
-      const before = failures(baseline);
-      const added = [...failures(suite.out)].filter((l) => !before.has(l));
+    if (!suite.ok && before.ok) reasons.push("The suite now fails:", ...suite.out.trimEnd().split("\n").slice(-20));
+    if (!suite.ok && !before.ok) {
+      const added = [...failures(suite.out)].filter((l) => !before.failures.has(l));
       if (added.length) reasons.push("New failures in the suite:", ...added);
     }
     return reasons;
@@ -82,8 +84,7 @@ export async function main(args: string[]): Promise<number> {
         permissionMode: "default",
         // Project settings only, so the user's allow rules can't widen scope.
         settingSources: ["project"],
-        // The installed Claude Code, not the SDK's bundled copy.
-        pathToClaudeCodeExecutable: spawnSync("which", ["claude"], { encoding: "utf8" }).stdout.trim(),
+        pathToClaudeCodeExecutable: claude,
         outputFormat: { type: "json_schema", schema: z.toJSONSchema(Reply, { target: "draft-7" }) },
         canUseTool: async (tool, input) => {
           const ok =
@@ -108,11 +109,11 @@ export async function main(args: string[]): Promise<number> {
   // reasons, and links it in the ticket's runs: list.
   const record = (sid: string, outcome: string, reasons: string[] = []) => {
     const out = `${path.replace(/\.md$/, "")}.run-${ticket.runs.length + 1}.md`;
-    const projects = resolve(homedir(), ".claude/projects");
-    const src = readdirSync(projects).map((p) => resolve(projects, p, `${sid}.jsonl`)).find(existsSync);
+    const projects = resolve(process.env.CLAUDE_CONFIG_DIR ?? resolve(homedir(), ".claude"), "projects");
+    const src = (existsSync(projects) ? readdirSync(projects) : []).map((p) => resolve(projects, p, `${sid}.jsonl`)).find(existsSync);
     if (src) spawnSync("uvx", ["-q", "claude-code-log@1.8.0", src, "--depth", "tool", "--format", "md", "--compact", "--no-cache", "-o", out]);
     if (!existsSync(out)) writeFileSync(out, `Transcript for session ${sid} not found.\n`);
-    if (reasons.length) writeFileSync(out, `${readFileSync(out, "utf8")}\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
+    if (reasons.length) appendFileSync(out, `\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
     ticket.runs.push(`${out} (${outcome})`);
     writeFileSync(path, `---\n${stringify(ticket, { lineWidth: 0 }).trimEnd()}\n---\n${body}`);
   };
@@ -126,10 +127,15 @@ export async function main(args: string[]): Promise<number> {
   // Everything so far is the author's or an accepted ticket's. Staging it
   // separates it from what the agent changes.
   git("add", "-A");
-  const baseline = sh(ticket.suite).out;
+  const suite = sh(ticket.suite);
+  const baseline = { ok: suite.ok, failures: failures(suite.out) };
   let reasons: string[] = [];
   for (let n = 1; n <= TRIES; n++) {
-    const { sid, reply } = await agent(`${readFileSync(path, "utf8")}\n\n${RULES}`);
+    // A crashed attempt must not leave half-done edits for the next run to stage.
+    const { sid, reply } = await agent(`${readFileSync(path, "utf8")}\n\n${RULES}`).catch((e) => {
+      revert();
+      throw e;
+    });
     // A stop is the agent following the ticket, so don't retry it.
     if (reply.status === "stop") {
       record(sid, "stop");
