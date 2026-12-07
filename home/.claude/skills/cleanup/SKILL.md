@@ -17,8 +17,8 @@ Keep tickets in a new scratchpad directory for this run.
    - STOP: judge its proposal. Change the ticket and run it again, or add it to Needs you.
    - FAIL: add it to Needs you.
    - To drop a change after PASS, run `run.sh undo <ticket>`.
-6. **PR.** Read the whole diff against the default branch as a reviewer seeing it cold. Draft a PR title and body that say what changed, why, and where to start reading. If the diff mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
-7. **Commit.** If any change remains, commit it as "Review cleanup". If the branch has a PR, push, then set its title and body to the draft. Never force-push. Report a rejected push.
+6. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
+7. **Commit.** If any change remains, commit it as "Review cleanup". Don't push. Shipping is the caller's job.
 8. **Report.**
 
    ```
