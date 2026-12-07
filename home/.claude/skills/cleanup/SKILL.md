@@ -10,18 +10,19 @@ Keep tickets in a new scratchpad directory for this run.
 
 1. **Start.** If `git status --porcelain` isn't empty, stop and ask the user to commit first. Find the project's suite: one command that runs its tests and lint, from CLAUDE.md, package scripts or a Makefile. If it fails, stop and report it. Cleanup expects working code.
 2. **Judgment pass, once.** Run the simplify skill. If the branch changed prose files, spawn a general-purpose agent with `~/.claude/skills/cleanup/writing.md` and those files. Read the resulting diff against the goal and intent, and undo any change that doesn't fit or loses meaning.
-3. **Find.** Run `~/.claude/skills/cleanup/review.ts <scratchpad dir> <suite>`, leaving out the suite if there is none. It prints findings as JSON, described in its `Finding` schema, drops findings its own tests disprove, and saves the new failing tests to `tests.patch` in that directory. If it fails, report the review as a gap.
-4. **Sort.** Drop findings you can show are wrong. Group findings that share a root cause, and fix a group that points at a design flaw yourself, or add it to Needs you if it's large. Apply findings with no `check` that fit, and add the rest to Needs you. Read `tests.patch` and keep only the tests behind a finding you kept with a `check`. Drop any test that encodes current rather than intended behavior and treat its finding as one with no check. Apply the rest with `git apply`.
-5. **Tickets.** For each finding with a `check`, write a ticket from `~/.claude/lib/ticket/template.md` with that check, scoped to the files the change may touch, and run `~/.claude/lib/ticket/run.ts <ticket>`:
-   - PASS: read the diff and any concerns. If it doesn't fit, add your reason to the ticket's task and run it again. Weigh concerns like findings with no check.
+3. **Find.** Run `~/.claude/skills/cleanup/review.ts <scratchpad dir> <suite>`, leaving out the suite if there is none. It prints findings as JSON, described in its `Finding` schema, drops findings its own tests disprove, and saves each finding's new failing test as a patch named in its `test` field. If it fails, report the review as a gap.
+4. **Sort.** Drop findings you can show are wrong. Group findings that share a root cause, and fix a group that points at a design flaw yourself, or add it to Needs you if it's large. Read each `test` patch. If it encodes current rather than intended behavior, drop the test and treat its finding as one with no `test`. Apply findings with no `test` that fit, and add the rest to Needs you.
+5. **Tickets.** For each finding with a `test`, write a ticket from `~/.claude/lib/ticket/template.md` with its check and test, scoped to the files the change may touch, and run `~/.claude/lib/ticket/run.ts <ticket>`:
+   - PASS: read the diff and any concerns. If it doesn't fit, add your reason to the ticket's task and run it again. Weigh concerns like findings with no `test`.
    - STOP: judge its proposal. Change the ticket and run it again, or add it to Needs you.
    - FAIL: add it to Needs you.
-   - A finding that ends in Needs you loses its test, so the suite stays green. Name the test and its check in the item, so the human can restore it.
-   - To drop a change after PASS, restore its scope files with git before the next ticket runs.
-6. **Repeat.** At the start of each pass, record `git add -A && git write-tree`. Run steps 3 to 5 again until a pass ends with the same tree hash, at most 3 passes in all. Before each pass, write every Needs you and dropped finding so far to `known.md` in the scratchpad directory, one line each, so the review leaves them out.
-7. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
-8. **Commit.** If any change remains, commit it as "Review cleanup". Don't push. Shipping is the caller's job.
-9. **Report.**
+   - On STOP and FAIL, run.ts takes the test back out, so the suite stays green. Name its patch in the Needs-you item.
+   - To drop a change after PASS, restore the ticket's `touched` files from its `base` tree and reverse its test patch before the next ticket runs.
+6. **Fold.** Each ticket's test is in its own file, marked `cleanup-N` in its name. Move each one into the test file where it belongs, in that file's style and up to the codebase's standards as if you wrote it (naming, shared setup, no overlap with existing tests), and delete the marked file. Run the suite.
+7. **Repeat.** At the start of each pass, record `git add -A && git write-tree`. Run steps 3 to 6 again until a pass ends with the same tree hash, at most 3 passes in all. Before each pass, write every Needs you and dropped finding so far to `known.md` in the scratchpad directory, one line each, so the review leaves them out.
+8. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
+9. **Commit.** If `git ls-files -co --exclude-standard | grep -E '[._-]cleanup[-_][0-9]'` prints anything, fold those files first. If any change remains, commit it as "Review cleanup". Don't push. Shipping is the caller's job.
+10. **Report.**
 
    ```
    Fixed:

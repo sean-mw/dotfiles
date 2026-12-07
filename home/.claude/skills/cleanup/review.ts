@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
-// Runs a reviewer that may write and run tests, and prints its
-// findings as JSON. The files it edits are saved to DIR/tests.patch and taken
-// back out of the tree. A finding whose check passes on the current code is
-// disproved and dropped. Issues listed in DIR/known.md are not reported again.
+// Runs a reviewer that may write and run tests, and prints its findings as
+// JSON. Each finding's failing test is saved as a patch in DIR/tests and named
+// in its test field, and the tree is put back as it was. A finding whose check
+// passes on the current code is disproved and dropped. Issues listed in
+// DIR/known.md are not reported again.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { z } from "zod@4.6.7";
 
 const Finding = z.object({
@@ -33,17 +34,21 @@ export async function main(args: string[]): Promise<number> {
   const known = existsSync(resolve(dir, "known.md")) ? readFileSync(resolve(dir, "known.md"), "utf8").trim() : "";
   const root = git("rev-parse", "--show-toplevel").stdout.trim();
   process.chdir(root);
-  // Staging separates the reviewer's edits from everything before it.
+  // A checkpoint commit of everything so far. The reviewer commits each test
+  // on top of it, which splits the tests by finding.
   git("add", "-A");
-  let patch = "";
-  let findings: z.infer<typeof Finding>[] = [];
-  const edited = new Set<string>();
+  const tree = git("write-tree").stdout.trim();
+  const head = git("rev-parse", "HEAD").stdout.trim();
+  const base = git("commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", "review checkpoint").stdout.trim();
+  git("reset", "-q", "--soft", base);
+  const patches = new Map<string, string>();
+  let findings: (z.infer<typeof Finding> & { test?: string })[] = [];
   try {
     let review: z.infer<typeof Review> | undefined;
     for await (const m of query({
-      prompt: `Run the code-review skill with args medium on this branch's changes against the default branch. Never pass --fix or --comment. For each finding a test can show, add a failing test to the project's existing tests, in their file and style, ${suite ? `so the suite (${suite}) runs it` : "or, if it has none, prove the defect with a one-off command and add no file"}. Write files only with Edit or Write. Run each test and confirm it fails because of the defect, not for another reason. Never change non-test code. Report the findings, plus any bug it missed that you can show the same way, in the required format.${known ? ` These issues are already known, so leave them out:\n${known}` : ""}`,
+      prompt: `Run the code-review skill with args medium on this branch's changes against the default branch. Never pass --fix or --comment. For each finding a test can show, ${suite ? `add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the suite (${suite}) won't find the new one: the check runs it, and it's folded into the right test file later` : "prove the defect with a one-off command and add no file"}. Run each test and confirm it fails because of the defect, not for another reason. Commit each finding's test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and the finding's check as the whole commit message. Never change non-test code. Report the findings, plus any bug it missed that you can show the same way, in the required format.${known ? ` These issues are already known, so leave them out:\n${known}` : ""}`,
       options: {
-        // Free rein: the prompt steers it, and its edits are taken back out below.
+        // Free rein: the prompt steers it, and everything it does is undone below.
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
         settingSources: ["project"],
@@ -52,40 +57,34 @@ export async function main(args: string[]): Promise<number> {
         outputFormat: { type: "json_schema", schema: z.toJSONSchema(Review, { target: "draft-7" }) },
       },
     })) {
-      // Only files the reviewer edited go in the patch, not caches or test output.
-      if (m.type === "assistant")
-        for (const b of m.message.content)
-          if (b.type === "tool_use" && ["Edit", "Write"].includes(b.name)) edited.add(resolve(String(b.input.file_path)));
       if (m.type === "result") {
         if (m.subtype !== "success") throw new Error(`The reviewer failed: ${m.subtype}`);
         review = Review.parse(m.structured_output);
       }
     }
     if (!review) throw new Error("The reviewer ended without a result.");
-    // realpath, because a symlinked path into the repo would fall outside root. Done
-    // here, since a Write's file doesn't exist yet when its tool_use arrives.
-    patch = [...edited]
-      .filter((f) => existsSync(f))
-      .map((f) => relative(root, realpathSync(f)))
-      .filter((f) => !f.startsWith(".."))
-      .map((f) =>
-        git("ls-files", "--error-unmatch", "--", f).status === 0
-          ? git("diff", "--binary", "--", f).stdout
-          : git("diff", "--binary", "--no-index", "--", "/dev/null", f).stdout,
-      )
-      .join("");
+    for (const c of git("rev-list", "--reverse", `${base}..HEAD`).stdout.split("\n").filter(Boolean))
+      patches.set(git("log", "-1", "--format=%B", c).stdout.trim(), git("diff", "--binary", `${c}^`, c).stdout);
     findings = review.findings.filter((f) => {
-      if (!f.check || spawnSync("sh", ["-c", f.check], { stdio: "ignore" }).status !== 0) return true;
+      // A timeout counts as not disproved.
+      if (!f.check || spawnSync("sh", ["-c", f.check], { stdio: "ignore", timeout: 10 * 60 * 1000 }).status !== 0) return true;
       console.error(`Disproved, its check passes: ${f.summary}`);
       return false;
     });
   } finally {
-    git("restore", "--worktree", ".");
+    // Back to exactly where it started: HEAD, index and worktree.
+    git("reset", "-q", "--hard", base);
     git("clean", "-fdq");
+    git("reset", "-q", "--soft", head);
   }
   // Written after the clean, which would delete DIR if it were inside the repo.
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(resolve(dir, "tests.patch"), patch);
+  mkdirSync(resolve(dir, "tests"), { recursive: true });
+  findings.forEach((f, i) => {
+    const patch = f.check && patches.get(f.check);
+    if (!patch) return;
+    f.test = resolve(dir, "tests", `${i + 1}.patch`);
+    writeFileSync(f.test, patch);
+  });
   console.log(JSON.stringify({ findings }, null, 2));
   return 0;
 }

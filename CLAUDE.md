@@ -1,0 +1,1 @@
+- Test the ticket runner with `bun test/ticket.ts`. It's the suite for /cleanup.
