@@ -30,4 +30,4 @@ Keep tickets in a new scratchpad directory for this run.
    Dropped: N shown wrong. Suite: <command, or "none found">.
    ```
 
-   Name any gap. The user replies by number, and "yes" accepts every recommendation. Apply what they accept, run the suite, then repeat steps 6 and 7.
+   Name any gap. End the run at the report, without waiting for a reply. Whenever answers arrive, in this session or later in review, they come by number, and "yes" accepts every recommendation. Apply what they accept, run the suite, then repeat steps 6 and 7.
