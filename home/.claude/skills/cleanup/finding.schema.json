@@ -12,7 +12,6 @@
         "type": "object",
         "required": [
           "file",
-          "line",
           "summary",
           "fix"
         ],
@@ -23,22 +22,24 @@
             "description": "Repo-relative path."
           },
           "line": {
-            "type": "integer"
+            "type": "integer",
+            "description": "1-based, in the current file. Omit if no line fits."
           },
           "summary": {
             "type": "string",
-            "description": "The defect, its root cause, and a concrete input or state that shows it."
+            "description": "In two or three sentences: the defect, its root cause, and a concrete input or state that shows it."
           },
           "fix": {
             "type": "string",
-            "description": "How to fix it, in a sentence or two. Describe the change, not the code."
+            "description": "The change that removes the root cause, in a sentence or two. Prose, not code."
           },
           "check": {
             "type": "string",
-            "description": "A command that runs only your new test for this finding, which fails because of the defect. Omit if no test can show it."
+            "description": "A command, run from the repo root, that runs only your new test. It fails because of the defect and passes once it's fixed. Omit if no test can show it."
           }
         }
-      }
+      },
+      "description": "Empty if you found none."
     }
   }
 }
