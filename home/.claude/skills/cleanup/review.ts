@@ -5,7 +5,7 @@
 // disproved and dropped. Issues listed in DIR/known.md are not reported again.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { z } from "zod@4.6.7";
 
@@ -55,14 +55,19 @@ export async function main(args: string[]): Promise<number> {
       // Only files the reviewer edited go in the patch, not caches or test output.
       if (m.type === "assistant")
         for (const b of m.message.content)
-          if (b.type === "tool_use" && ["Edit", "Write"].includes(b.name)) edited.add(relative(root, resolve(String(b.input.file_path))));
+          if (b.type === "tool_use" && ["Edit", "Write"].includes(b.name)) edited.add(resolve(String(b.input.file_path)));
       if (m.type === "result") {
         if (m.subtype !== "success") throw new Error(`The reviewer failed: ${m.subtype}`);
         review = Review.parse(m.structured_output);
       }
     }
     if (!review) throw new Error("The reviewer ended without a result.");
+    // realpath, because a symlinked path into the repo would fall outside root. Done
+    // here, since a Write's file doesn't exist yet when its tool_use arrives.
     patch = [...edited]
+      .filter((f) => existsSync(f))
+      .map((f) => relative(root, realpathSync(f)))
+      .filter((f) => !f.startsWith(".."))
       .map((f) =>
         git("ls-files", "--error-unmatch", "--", f).status === 0
           ? git("diff", "--binary", "--", f).stdout
@@ -70,7 +75,7 @@ export async function main(args: string[]): Promise<number> {
       )
       .join("");
     findings = review.findings.filter((f) => {
-      if (!f.check || spawnSync("sh", ["-c", f.check]).status !== 0) return true;
+      if (!f.check || spawnSync("sh", ["-c", f.check], { stdio: "ignore" }).status !== 0) return true;
       console.error(`Disproved, its check passes: ${f.summary}`);
       return false;
     });

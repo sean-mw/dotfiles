@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { parse, stringify } from "yaml@2.9.1";
+import { parseDocument } from "yaml@2.9.1";
 import { z } from "zod@4.6.7";
 
 const Ticket = z.object({
@@ -27,7 +27,8 @@ const TRIES = 3;
 const RULES = "Make the check pass without editing it, and keep the suite green. Fix causes, not symptoms: no special cases, hardcoded values or skipped checks. You can read any file, edit or create only the files in scope, and run only the check, the suite and the allowed commands, one at a time. If the clean change needs something outside scope, or the check itself looks wrong, stop and say what should change instead of working around it. runs: links earlier attempts' transcripts. Read them before repeating an approach.";
 
 const sh = (cmd: string) => {
-  const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8" });
+  // Suites can print far more than spawnSync's 1 MiB default, which would read as a failure.
+  const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", maxBuffer: 1 << 30 });
   return { ok: r.status === 0, out: r.stdout + r.stderr };
 };
 const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8" });
@@ -42,7 +43,9 @@ export async function main(args: string[]): Promise<number> {
   const path = resolve(args[0]);
   const [, head, body] = readFileSync(path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? [];
   if (head === undefined) throw new Error(`${path} has no front matter. See template.md.`);
-  const ticket = Ticket.parse(parse(head));
+  // Edited as a Document, so comments and keys the schema doesn't know survive record().
+  const doc = parseDocument(head);
+  const ticket = Ticket.parse(doc.toJS());
   process.chdir(git("rev-parse", "--show-toplevel").stdout.trim());
 
   const tracked = (f: string) => git("ls-files", "--error-unmatch", "--", f).status === 0;
@@ -57,16 +60,14 @@ export async function main(args: string[]): Promise<number> {
   const failures = (out: string) => new Set(out.split("\n").filter((l) => /fail|error/i.test(l)).map((l) => l.replace(/[0-9][0-9.]*/g, "")));
 
   const gate = (before: { ok: boolean; failures: Set<string> }) => {
-    const reasons: string[] = [];
+    const tail = (out: string) => out.trimEnd().split("\n").slice(-20);
     const check = sh(ticket.check);
-    if (!check.ok) reasons.push("The check still fails:", ...check.out.trimEnd().split("\n").slice(-20));
+    if (!check.ok) return ["The check still fails:", ...tail(check.out)];
     const suite = sh(ticket.suite);
-    if (!suite.ok && before.ok) reasons.push("The suite now fails:", ...suite.out.trimEnd().split("\n").slice(-20));
-    if (!suite.ok && !before.ok) {
-      const added = [...failures(suite.out)].filter((l) => !before.failures.has(l));
-      if (added.length) reasons.push("New failures in the suite:", ...added);
-    }
-    return reasons;
+    if (suite.ok) return [];
+    if (before.ok) return ["The suite now fails:", ...tail(suite.out)];
+    const added = [...failures(suite.out)].filter((l) => !before.failures.has(l));
+    return added.length ? ["New failures in the suite:", ...added] : [];
   };
 
   // Scope is enforced here, in code: edits only to files in scope, and only
@@ -111,7 +112,8 @@ export async function main(args: string[]): Promise<number> {
     if (!existsSync(out)) writeFileSync(out, `Transcript for session ${sid} not found.\n`);
     if (reasons.length) appendFileSync(out, `\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
     ticket.runs.push(`${out} (${outcome})`);
-    writeFileSync(path, `---\n${stringify(ticket, { lineWidth: 0 }).trimEnd()}\n---\n${body}`);
+    doc.set("runs", ticket.runs);
+    writeFileSync(path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`);
   };
 
   // A rerun starts from before the ticket, never on top of a rejected change.
