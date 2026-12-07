@@ -33,22 +33,9 @@
             "type": "string",
             "description": "The fix you propose."
           },
-          "test": {
-            "type": "object",
-            "required": [
-              "path",
-              "content"
-            ],
-            "additionalProperties": false,
-            "description": "A new test that fails now because of the defect and passes once fixed. It tests intended behavior, not current behavior. Leave it out when no test could show the defect.",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "content": {
-                "type": "string"
-              }
-            }
+          "check": {
+            "type": "string",
+            "description": "A command you ran that runs only the test you added for this finding, and that fails now because of the defect. Leave it out when no test could show the defect."
           }
         }
       }
