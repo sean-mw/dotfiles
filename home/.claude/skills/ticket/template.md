@@ -7,3 +7,5 @@ scope:
 allow:
   - <another command the agent may run, if it needs one>
 task: <what to change and why. For a fix: what's wrong, at file:line, and how it fails>
+
+<!-- run.sh adds a runs: list here. Keep it last. -->
