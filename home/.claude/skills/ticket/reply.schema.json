@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Fixer reply",
+  "title": "Ticket reply",
   "type": "object",
   "required": [
     "status",
@@ -13,7 +13,7 @@
         "done",
         "stop"
       ],
-      "description": "done: you made the fix. stop: the clean fix needs a change outside scope, so you made none."
+      "description": "done: you made the change. stop: you made none, because the clean change needs something outside scope, or the check itself looks wrong."
     },
     "summary": {
       "type": "string",
@@ -23,7 +23,15 @@
     "proposal": {
       "type": "string",
       "minLength": 1,
-      "description": "When you stop: the change outside scope the clean fix needs, and why."
+      "description": "When you stop: what should change instead, and why."
+    },
+    "concerns": {
+      "type": "array",
+      "description": "When done: a better approach than the one the ticket or its check asks for. Only real ones, each naming the alternative and the reason.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     }
   },
   "if": {

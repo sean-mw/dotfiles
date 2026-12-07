@@ -1,15 +1,14 @@
-# <id>: <the problem in one line>
+# <id>: <the task in one line>
 
-check: <command that fails now and must pass after the fix>
+check: <command that fails now and must pass when the task is done>
 suite: <command that runs all the project's checks>
-baseline: <file holding the suite's output from before any fix>
+baseline: <file holding the suite's output from before any ticket>
 scope:
-  - <a file the fix may change>
+  - <a file the change may edit or create>
 allow:
-  - <another command the fixer may run, if it needs one>
-finding: <what's wrong, at file:line, and how it fails>
+  - <another command the agent may run, if it needs one>
+task: <what to change and why. For a fix, what's wrong, at file:line, and how it fails>
 
 Make the check pass without editing it, and keep the other checks green.
-Fix the cause, not the symptom: no special cases, hardcoded values or
-skipped checks. If the clean fix needs a change outside scope, stop and
-say what and why instead of patching around it.
+Fix causes, not symptoms: no special cases, hardcoded values or skipped
+checks.
