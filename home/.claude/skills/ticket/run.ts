@@ -36,12 +36,11 @@ const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8" });
 const claude = Bun.which("claude") ?? undefined;
 
 export async function main(args: string[]): Promise<number> {
-  const [cmd, file] = args.length === 1 ? ["run", args[0]] : args;
-  if (args.length > 2 || !file || !["run", "undo"].includes(cmd)) {
-    console.error("usage: run.ts TICKET | run.ts undo TICKET");
+  if (args.length !== 1) {
+    console.error("usage: run.ts TICKET");
     return 2;
   }
-  const path = resolve(file);
+  const path = resolve(args[0]);
   const [, head, body] = readFileSync(path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? [];
   if (head === undefined) throw new Error(`${path} has no front matter. See template.md.`);
   const ticket = Ticket.parse(parse(head));
@@ -118,10 +117,6 @@ export async function main(args: string[]): Promise<number> {
     writeFileSync(path, `---\n${stringify(ticket, { lineWidth: 0 }).trimEnd()}\n---\n${body}`);
   };
 
-  if (cmd === "undo") {
-    revert();
-    return 0;
-  }
   // A rerun starts from before the ticket, never on top of a rejected change.
   if (ticket.runs.length) revert();
   // Everything so far is the author's or an accepted ticket's. Staging it
