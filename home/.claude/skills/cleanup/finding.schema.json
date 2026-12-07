@@ -35,7 +35,7 @@
           },
           "check": {
             "type": "string",
-            "description": "Runs only your new test for this finding, which fails because of the defect. Omit if no test can show it."
+            "description": "A command that runs only your new test for this finding, which fails because of the defect. Omit if no test can show it."
           }
         }
       }
