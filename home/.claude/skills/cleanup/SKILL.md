@@ -17,9 +17,10 @@ Keep tickets in a new scratchpad directory for this run.
    - STOP: judge its proposal. Change the ticket and run it again, or add it to Needs you.
    - FAIL: add it to Needs you.
    - To drop a change after PASS, restore its scope files with git before the next ticket runs.
-6. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
-7. **Commit.** If any change remains, commit it as "Review cleanup". Don't push. Shipping is the caller's job.
-8. **Report.**
+6. **Repeat.** Run steps 3 to 5 again until a pass applies nothing, at most 3 passes in all. Before each pass, write every Needs you and dropped finding so far to `known.md` in the scratchpad directory, one line each, so the review leaves them out.
+7. **Size.** Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add splitting it to Needs you.
+8. **Commit.** If any change remains, commit it as "Review cleanup". Don't push. Shipping is the caller's job.
+9. **Report.**
 
    ```
    Fixed:
@@ -27,7 +28,7 @@ Keep tickets in a new scratchpad directory for this run.
      [judgment] file:line  what changed
    Needs you:
    1. file:line  the problem. (a) ..., recommended. (b) ...
-   Dropped: N shown wrong or disproved. Suite: <command, or "none found">.
+   Dropped: N shown wrong or disproved. Passes: N. Suite: <command, or "none found">.
    ```
 
-   Name any gap. End the run at the report, without waiting for a reply. Whenever answers arrive, in this session or later in review, they come by number, and "yes" accepts every recommendation. Apply what they accept, run the suite, then repeat steps 6 and 7.
+   Name any gap, including hitting the pass cap. End the run at the report, without waiting for a reply. Whenever answers arrive, in this session or later in review, they come by number, and "yes" accepts every recommendation. Apply what they accept, run the suite, then continue from step 3.

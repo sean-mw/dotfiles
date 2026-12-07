@@ -2,10 +2,10 @@
 // Runs a reviewer that may write and run tests, and prints its
 // findings as JSON. The files it edits are saved to DIR/tests.patch and taken
 // back out of the tree. A finding whose check passes on the current code is
-// disproved and dropped.
+// disproved and dropped. Issues listed in DIR/known.md are not reported again.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { z } from "zod@4.6.7";
 
@@ -30,6 +30,7 @@ export async function main(args: string[]): Promise<number> {
   }
   const dir = resolve(args[0]);
   const suite = args[1];
+  const known = existsSync(resolve(dir, "known.md")) ? readFileSync(resolve(dir, "known.md"), "utf8").trim() : "";
   const root = git("rev-parse", "--show-toplevel").stdout.trim();
   process.chdir(root);
   // Staging separates the reviewer's edits from everything before it.
@@ -40,7 +41,7 @@ export async function main(args: string[]): Promise<number> {
   try {
     let review: z.infer<typeof Review> | undefined;
     for await (const m of query({
-      prompt: `Run the code-review skill with args medium on this branch's changes against the default branch. Never pass --fix or --comment. For each finding a test can show, add a failing test to the project's existing tests, in their file and style, ${suite ? `so the suite (${suite}) runs it` : "or, if it has none, prove the defect with a one-off command and add no file"}. Write files only with Edit or Write. Run each test and confirm it fails because of the defect, not for another reason. Never change non-test code. Report the findings, plus any bug it missed that you can show the same way, in the required format.`,
+      prompt: `Run the code-review skill with args medium on this branch's changes against the default branch. Never pass --fix or --comment. For each finding a test can show, add a failing test to the project's existing tests, in their file and style, ${suite ? `so the suite (${suite}) runs it` : "or, if it has none, prove the defect with a one-off command and add no file"}. Write files only with Edit or Write. Run each test and confirm it fails because of the defect, not for another reason. Never change non-test code. Report the findings, plus any bug it missed that you can show the same way, in the required format.${known ? ` These issues are already known, so leave them out:\n${known}` : ""}`,
       options: {
         // Free rein: the prompt steers it, and its edits are taken back out below.
         permissionMode: "bypassPermissions",
