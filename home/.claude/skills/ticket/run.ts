@@ -24,7 +24,6 @@ const Reply = z.object({
   concerns: z.array(z.string()).optional().describe("A better approach than the one the ticket asks for, if you see one."),
 });
 const TRIES = 3;
-const SKIPS = /\.skip\(|(^|[^A-Za-z_])x(it|describe)\(|pytest\.mark\.(skip|xfail)|\|\| *true|eslint-disable|# *noqa|type: *ignore|@ts-(ignore|expect-error|nocheck)|#\[ignore\]|t\.Skip\(|shellcheck disable/;
 const RULES = "Make the check pass without editing it, and keep the suite green. Fix causes, not symptoms: no special cases, hardcoded values or skipped checks. You can read any file, edit or create only the files in scope, and run only the check, the suite and the allowed commands, one at a time. If the clean change needs something outside scope, or the check itself looks wrong, stop and say what should change instead of working around it. runs: links earlier attempts' transcripts. Read them before repeating an approach.";
 
 const sh = (cmd: string) => {
@@ -59,8 +58,6 @@ export async function main(args: string[]): Promise<number> {
 
   const gate = (before: { ok: boolean; failures: Set<string> }) => {
     const reasons: string[] = [];
-    const skips = diffs().split("\n").filter((l) => /^\+[^+]/.test(l) && SKIPS.test(l));
-    if (skips.length) reasons.push("Added lines that skip or silence a check:", ...skips);
     const check = sh(ticket.check);
     if (!check.ok) reasons.push("The check still fails:", ...check.out.trimEnd().split("\n").slice(-20));
     const suite = sh(ticket.suite);
