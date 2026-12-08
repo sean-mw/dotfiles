@@ -1,14 +1,13 @@
 #!/usr/bin/env bun
-// Runs an agent on a ticket and holds it to the ticket. The agent can read
-// anything but edit only the files in scope and run only the ticket's
-// commands. Each attempt is a fresh agent, and the ticket's runs: list links
-// every attempt's transcript. A ticket's test: patch goes in before the
-// first attempt and comes back out on STOP, FAIL, a crash, SIGINT or SIGTERM. --undo puts the
-// ticket's files back as they were before it. See template.md.
-import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
+// Runs an agent on a ticket in a disposable git worktree. The agent can read
+// anything but edit only the files in scope and run only the ticket's commands.
+// Each attempt is a fresh agent on base plus the test patch, linked in runs:.
+// A PASS is a commit on base for the caller to cherry-pick. See template.md.
+import { type HookCallback, query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, relative, resolve } from "node:path";
 import { parseDocument } from "yaml@2.9.1";
 import { z } from "zod@4.6.7";
 
@@ -18,8 +17,8 @@ const Ticket = z.object({
   scope: z.array(z.string()),
   allow: z.array(z.string()).default([]),
   test: z.string().optional(),
-  base: z.string().optional(),
-  touched: z.array(z.string()).default([]),
+  base: z.string(),
+  setup: z.string().optional(),
   runs: z.array(z.string()).default([]),
 });
 const Reply = z.object({
@@ -31,14 +30,18 @@ const TRIES = 3;
 const TIMEOUT = 10 * 60 * 1000;
 const RULES = "Make the check pass without editing it, and keep the suite green. Fix causes, not symptoms: no special cases, hardcoded values or skipped checks. You can read any file, edit or create only the files in scope, and run only the check, the suite and the allowed commands, one at a time. If the clean change needs something outside scope, or the check itself looks wrong, stop and say what should change instead of working around it. runs: links earlier attempts' transcripts. Read them before repeating an approach.";
 
-const sh = (cmd: string) => {
+const sh = (cmd: string, cwd: string) => {
   // Suites can print far more than spawnSync's 1 MiB default, which would read as a failure.
-  const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", maxBuffer: 1 << 30, timeout: TIMEOUT });
+  const r = spawnSync("sh", ["-c", cmd], { cwd, encoding: "utf8", maxBuffer: 1 << 30, timeout: TIMEOUT });
   return { ok: r.status === 0, out: r.stdout + r.stderr + (r.error ? `\n${r.error.message}` : "") };
 };
-// The cwd is git's realpath toplevel, so a path named through a symlink has
-// to be resolved too. A file that doesn't exist yet goes by its nearest real
-// ancestor.
+// Literal pathspecs, so a name like app/[id]/page.js isn't a glob.
+const git = (cwd: string, ...args: string[]) => {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" } });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${cwd}:\n${r.stderr.trim()}`);
+  return r.stdout;
+};
+// A file that doesn't exist yet goes by its nearest real ancestor.
 const real = (p: string): string => {
   try {
     return realpathSync(p);
@@ -47,118 +50,106 @@ const real = (p: string): string => {
     return up === p ? p : resolve(real(up), basename(p));
   }
 };
-// Literal pathspecs, so a name like app/[id]/page.js isn't a glob.
-const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8", env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" } });
+// A linked worktree of this repo, never the caller's own checkout.
+const linked = (dir: string) => {
+  const wt = real(resolve(dir));
+  const [, ...others] = git(".", "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9)));
+  if (!others.includes(wt) || wt === real(git(".", "rev-parse", "--show-toplevel").trim())) throw new Error(`${dir} isn't a disposable worktree of this repo.`);
+  return wt;
+};
 // The installed Claude Code, not the SDK's bundled copy.
 const claude = Bun.which("claude") ?? undefined;
 
 export async function main(args: string[]): Promise<number> {
-  const undo = args[0] === "--undo";
-  if (args.length !== (undo ? 2 : 1)) {
-    console.error("usage: run.ts [--undo] TICKET");
+  if (args[0] === "--clean" && args.length === 2) {
+    git(".", "worktree", "remove", "--force", linked(args[1]));
+    return 0;
+  }
+  const reuse = args[0] === "--worktree" && args.length === 3;
+  if (!reuse && (args.length !== 1 || args[0].startsWith("--"))) {
+    console.error("usage: run.ts [--worktree DIR] TICKET\n       run.ts --clean DIR");
     return 2;
   }
   const path = resolve(args.at(-1)!);
   const [, head, body] = readFileSync(path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? [];
   if (head === undefined) throw new Error(`${path} has no front matter. See template.md.`);
-  // Edited as a Document, so comments and keys the schema doesn't know survive save().
+  const title = body.match(/^# (.+)$/m)?.[1];
+  if (!title) throw new Error(`${path} has no # title for the commit message.`);
+  // Edited as a Document, so comments and keys the schema doesn't know survive.
   const doc = parseDocument(head);
   const ticket = Ticket.parse(doc.toJS());
-  const test = ticket.test && resolve(dirname(path), ticket.test);
-  const save = () => {
-    // Not set to undefined, which would write null and fail the next parse.
-    for (const k of ["base", "touched", "runs"] as const) ticket[k] === undefined ? doc.delete(k) : doc.set(k, ticket[k]);
-    writeFileSync(path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`);
-  };
-  process.chdir(git("rev-parse", "--show-toplevel").stdout.trim());
-  // The gate would clean the ticket and its runs away as files outside scope.
-  const rel = relative(".", real(path));
-  if (!(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))) throw new Error(`${path} is inside the repo. Keep tickets outside it.`);
+  const patch = ticket.test && resolve(dirname(path), ticket.test);
+  const base = git(".", "rev-parse", "--verify", `${ticket.base}^{commit}`).trim();
 
-  // Files changed since the last `git add -A`, including new ones.
-  // -z, since otherwise core.quotePath quotes non-ASCII names.
-  const changed = () => [...git("diff", "--name-only", "-z").stdout.split("\0"), ...git("ls-files", "-o", "--exclude-standard", "-z").stdout.split("\0")].filter(Boolean);
-  // Undoes the attempt: the worktree goes back to the index, which holds
-  // everything from before it, plus the test.
-  const revert = () => {
-    git("restore", "--worktree", "--", ".");
-    git("clean", "-fdq");
+  const wt = reuse ? linked(args[1]) : realpathSync(mkdtempSync(resolve(tmpdir(), "ticket-")));
+  if (!reuse) git(".", "worktree", "add", "-q", "--detach", wt, base);
+  console.log(`worktree ${wt}`);
+  if (!reuse && ticket.setup) {
+    const r = sh(ticket.setup, wt);
+    if (!r.ok) throw new Error(`setup failed:\n${r.out}`);
+  }
+  // No -x, so ignored dependency folders stay warm.
+  const fresh = () => {
+    git(wt, "checkout", "-qf", "--detach", base);
+    git(wt, "clean", "-fdq");
+    if (patch) git(wt, "apply", patch);
   };
-  // Resolved like the hook's edit paths, so a symlink in scope names its target.
-  const scope = new Set(ticket.scope.map((f) => relative(".", real(resolve(f)))));
-  // Puts every file the ticket may have changed, its test's included, back as
-  // it was in base. Not the index, since later tickets restage it. Then the
-  // ticket is out of the tree, so base and touched go too. A stale base would
-  // wipe later tickets' changes on the next reset.
-  const reset = () => {
-    // Otherwise every cat-file below fails and every file gets removed.
-    if (git("cat-file", "-e", `${ticket.base}^{tree}`).status !== 0) throw new Error(`base ${ticket.base} isn't a readable tree.`);
-    for (const f of new Set([...scope, ...ticket.touched]))
-      git("cat-file", "-e", `${ticket.base}:${f}`).status === 0 ? git("restore", `--source=${ticket.base}`, "--worktree", "--", f) : rmSync(f, { force: true });
-    ticket.base = undefined;
-    ticket.touched = [];
-    save();
-  };
-  // Undoes the ticket: the attempt, then its test.
-  const unwind = () => {
-    revert();
-    reset();
-  };
-  // The hook keeps the agent's edits in scope, so anything else that changed
-  // was written by the check, the suite or an allowed command.
-  const tidy = () => {
-    for (const f of changed().filter((f) => !scope.has(f)))
-      git("cat-file", "-e", `:${f}`).status === 0 ? git("restore", "--worktree", "--", f) : rmSync(f, { force: true });
+  // Changes from base, untracked files included. -z, since otherwise core.quotePath quotes non-ASCII names.
+  const changed = () =>
+    [...git(wt, "diff", "--name-only", "-z", "--no-renames", base).split("\0"), ...git(wt, "ls-files", "-o", "--exclude-standard", "-z").split("\0")].filter(Boolean);
+  fresh();
+  const tests = new Set(changed());
+  // Resolved through symlinks on both sides, so a symlink in scope names its target.
+  const rel = (p: string) => relative(wt, real(resolve(wt, p)));
+  const scope = ticket.scope.map(rel);
+  const inScope = (f: string) => !f.startsWith("..") && scope.some((e) => f === e || f.startsWith(`${e}/`) || new Bun.Glob(e).match(f));
+
+  // Renders the transcript beside the ticket, adds the gate's reasons, and links it in runs:.
+  const record = (transcript: string, outcome: string, reasons: string[] = []) => {
+    const out = `${path.replace(/\.md$/, "")}.run-${ticket.runs.length + 1}.md`;
+    if (existsSync(transcript)) spawnSync("uvx", ["-q", "claude-code-log@1.8.0", transcript, "--depth", "tool", "--format", "md", "--compact", "--no-cache", "-o", out]);
+    if (!existsSync(out)) writeFileSync(out, `Transcript ${transcript || "path unknown"} not found.\n`);
+    if (reasons.length) appendFileSync(out, `\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
+    ticket.runs.push(`${out} (${outcome})`);
+    doc.set("runs", ticket.runs);
+    writeFileSync(path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`);
   };
   const gate = () => {
     const tail = (out: string) => out.trimEnd().split("\n").slice(-20);
-    tidy();
-    const check = sh(ticket.check);
-    const suite = check.ok ? sh(ticket.suite) : check;
-    tidy();
+    const check = sh(ticket.check, wt);
     if (!check.ok) return ["The check still fails:", ...tail(check.out)];
+    const suite = sh(ticket.suite, wt);
     return suite.ok ? [] : ["The suite fails:", ...tail(suite.out)];
   };
 
-  // Scope is enforced in a PreToolUse hook, which runs even for tools the
-  // project's settings allow: edits only to files in scope, and only the
-  // ticket's exact commands.
+  // A PreToolUse hook runs even for tools the project's settings allow.
   const commands = new Set([ticket.check, ticket.suite, ...ticket.allow]);
   const allowed = (tool: string, input: Record<string, unknown>) =>
     // StructuredOutput is how the SDK returns the reply.
     ["Read", "Grep", "Glob", "StructuredOutput"].includes(tool) ||
-    (["Edit", "Write"].includes(tool) && scope.has(relative(".", real(resolve(String(input.file_path)))))) ||
+    (["Edit", "Write"].includes(tool) && inScope(rel(String(input.file_path)))) ||
     (tool === "Bash" && commands.has(String(input.command)));
-  const deny = {
-    hookEventName: "PreToolUse" as const,
-    permissionDecision: "deny" as const,
-    permissionDecisionReason: "Outside the ticket: edit only files in scope, and run only the check, the suite and allowed commands.",
+  let transcript = "";
+  const hook: HookCallback = async (i) => {
+    transcript = i.transcript_path;
+    if (i.hook_event_name !== "PreToolUse" || allowed(i.tool_name, i.tool_input as Record<string, unknown>)) return {};
+    const reason = "Outside the ticket: edit only files in scope, and run only the check, the suite and allowed commands.";
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
   };
-  const agent = async (prompt: string) => {
-    let transcript = "";
+  const agent = async () => {
+    transcript = "";
     try {
       for await (const m of query({
-        prompt,
+        prompt: `${readFileSync(path, "utf8")}\n\n${RULES}`,
         options: {
+          cwd: wt,
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,
           // For the project's CLAUDE.md. Its allow rules can't get past the hook.
           settingSources: ["project"],
           pathToClaudeCodeExecutable: claude,
           outputFormat: { type: "json_schema", schema: z.toJSONSchema(Reply, { target: "draft-7" }) },
-          hooks: {
-            PreToolUse: [
-              {
-                onFailure: "block",
-                hooks: [
-                  async (i) => {
-                    transcript = i.transcript_path;
-                    return i.hook_event_name === "PreToolUse" && !allowed(i.tool_name, i.tool_input as Record<string, unknown>) ? { hookSpecificOutput: deny } : {};
-                  },
-                ],
-              },
-            ],
-          },
+          hooks: { PreToolUse: [{ onFailure: "block", hooks: [hook] }] },
         },
       })) {
         if (m.type === "result") {
@@ -168,93 +159,42 @@ export async function main(args: string[]): Promise<number> {
       }
       throw new Error("The agent ended without a result.");
     } catch (e) {
-      // Linked before main() unwinds, so the failed attempt's transcript isn't lost.
       record(transcript, "error");
       throw e;
     }
   };
 
-  // Renders the transcript beside the ticket, adds the gate's reasons, and
-  // links it in the ticket's runs: list.
-  const record = (transcript: string, outcome: string, reasons: string[] = []) => {
-    const out = `${path.replace(/\.md$/, "")}.run-${ticket.runs.length + 1}.md`;
-    if (existsSync(transcript)) spawnSync("uvx", ["-q", "claude-code-log@1.8.0", transcript, "--depth", "tool", "--format", "md", "--compact", "--no-cache", "-o", out]);
-    if (!existsSync(out)) writeFileSync(out, `Transcript ${transcript || "path unknown"} not found.\n`);
-    if (reasons.length) appendFileSync(out, `\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
-    ticket.runs.push(`${out} (${outcome})`);
-    save();
-  };
-
-  if (undo) {
-    if (ticket.base) reset();
-    else console.log(`${path} isn't in the tree, so there's nothing to undo.`);
-    return 0;
-  }
-  // A rerun starts from before the ticket, never on top of an earlier attempt.
-  if (ticket.base) reset();
-  // Everything so far is the author's or an accepted ticket's. Staging it
-  // separates it from what the agent changes.
-  // Otherwise base and the index miss the author's edits and revert() wipes them.
-  const add = git("add", "-A");
-  if (add.status !== 0) throw new Error(`git add -A failed, so nothing ran:\n${add.stderr.trim()}`);
-  const tree = git("write-tree");
-  if (tree.status !== 0) throw new Error(`git write-tree failed, so nothing ran:\n${tree.stderr.trim()}`);
-  const base = tree.stdout.trim();
-  if (test) {
-    if (git("apply", "--index", test).status !== 0) throw new Error(`${test} doesn't apply to the tree.`);
-    // Recorded so reset() still finds them if the ticket's test: changes later.
-    // --no-renames, so a rename lists its old path too.
-    ticket.touched = git("diff", "--cached", "--name-only", "-z", "--no-renames", base).stdout.split("\0").filter(Boolean);
-  }
-  ticket.base = base;
-  save();
-
-  // A catch doesn't run when a signal kills the process.
-  const onSignal = (signal: NodeJS.Signals) => {
-    try {
-      unwind();
-    } catch (e) {
-      console.error(e instanceof Error ? e.message : e);
+  let reasons: string[] = [];
+  let sha = "";
+  for (let n = 1; n <= TRIES; n++) {
+    if (n > 1) fresh();
+    const { transcript, reply } = await agent();
+    // A stop is the agent following the ticket, so don't retry it.
+    if (reply.status === "stop") {
+      record(transcript, "stop");
+      console.log(`STOP on attempt ${n}\n${reply.summary}`);
+      return 3;
     }
-    process.exit(128 + (signal === "SIGINT" ? 2 : 15));
-  };
-  process.once("SIGINT", onSignal);
-  process.once("SIGTERM", onSignal);
-  try {
-    let reasons: string[] = [];
-    for (let n = 1; n <= TRIES; n++) {
-      const { transcript, reply } = await agent(`${readFileSync(path, "utf8")}\n\n${RULES}`).catch((e) => {
-        unwind();
-        throw e;
-      });
-      // A stop is the agent following the ticket, so don't retry it.
-      if (reply.status === "stop") {
-        record(transcript, "stop");
-        unwind();
-        console.log(`STOP on attempt ${n}\n${reply.summary}`);
-        return 3;
-      }
+    // The gate judges the commit alone, without what was written outside scope.
+    const files = changed().filter((f) => tests.has(f) || inScope(f));
+    reasons = ["Nothing in scope changed."];
+    if (files.length) {
+      git(wt, "add", "-A", "--", ...files);
+      git(wt, "commit", "-q", "-m", title);
+      sha = git(wt, "rev-parse", "HEAD").trim();
+      git(wt, "checkout", "-q", "--detach", sha);
+      git(wt, "clean", "-fdq");
       reasons = gate();
-      if (!reasons.length) {
-        const files = changed();
-        ticket.touched = [...new Set([...ticket.touched, ...files])];
-        record(transcript, "pass");
-        git("add", "-A");
-        // No paths would diff the whole tree, test included.
-        const diff = files.length ? git("diff", "--cached", ticket.base!, "--", ...files).stdout : "";
-        console.log([`PASS on attempt ${n}`, reply.summary, ...(reply.concerns ?? []).map((c) => `Concern: ${c}`), diff].join("\n"));
-        return 0;
-      }
-      record(transcript, "rejected", reasons);
-      revert();
     }
-    unwind();
-    console.log(`FAIL after ${TRIES} attempts. The tree is back as it was before the ticket.\n${reasons.join("\n")}`);
-    return 1;
-  } finally {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
+    if (!reasons.length) {
+      record(transcript, "pass");
+      console.log([`PASS ${sha}`, reply.summary, ...(reply.concerns ?? []).map((c) => `Concern: ${c}`)].join("\n"));
+      return 0;
+    }
+    record(transcript, "rejected", reasons);
   }
+  console.log(`FAIL after ${TRIES} attempts\n${reasons.join("\n")}`);
+  return 1;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
