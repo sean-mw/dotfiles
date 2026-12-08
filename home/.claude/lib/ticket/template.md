@@ -7,6 +7,7 @@ allow: [] # other commands the agent may run, if it needs any
 test: <optional: a patch that adds the failing test, applied before each attempt, from this ticket's directory>
 base: <the commit the ticket starts from, usually the current HEAD>
 setup: <optional: a command run once in a new worktree, such as bun install>
+minutes: 30 # optional: the time each attempt gets
 ---
 # <the task in one line, which is also the commit message>
 

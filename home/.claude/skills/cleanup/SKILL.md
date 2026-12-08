@@ -16,6 +16,7 @@ Keep tickets in a new scratchpad directory for this run.
    - PASS: run `git cherry-pick <sha>`, then read the diff and any concerns. If it doesn't fit, revert that commit, add your reason to the ticket's task and run it again. Weigh concerns like findings with no `test`.
    - STOP: judge its proposal. Change the ticket and run it again, or add it to Needs you.
    - FAIL: add it to Needs you, naming its patch.
+   - A crash (exit 4): report it as a gap.
    - To drop a change after PASS, revert its commit.
    - When the tickets are done, run `run.ts --clean <dir>`.
 6. **Fold.** The review put each ticket's test in its own file, with `cleanup-N` in its name. Move each one into the test file where it belongs, in that file's style and up to the codebase's standards as if you wrote it (naming, shared setup, no overlap with existing tests), and delete the marked file. Run the suite.

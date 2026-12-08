@@ -19,6 +19,7 @@ const Ticket = z.object({
   test: z.string().optional(),
   base: z.string(),
   setup: z.string().optional(),
+  minutes: z.number().default(30),
   runs: z.array(z.string()).default([]),
 });
 const Reply = z.object({
@@ -67,7 +68,7 @@ export async function main(args: string[]): Promise<number> {
   }
   const reuse = args[0] === "--worktree" && args.length === 3;
   if (!reuse && (args.length !== 1 || args[0].startsWith("--"))) {
-    console.error("usage: run.ts [--worktree DIR] TICKET\n       run.ts --clean DIR");
+    console.error("usage: run.ts [--worktree DIR] TICKET\n       run.ts --clean DIR\nexits 0 PASS, 1 FAIL, 3 STOP, 4 crash");
     return 2;
   }
   const path = resolve(args.at(-1)!);
@@ -138,11 +139,14 @@ export async function main(args: string[]): Promise<number> {
   };
   const agent = async () => {
     transcript = "";
+    const abortController = new AbortController();
+    const timer = setTimeout(() => abortController.abort(), ticket.minutes * 60_000);
     try {
       for await (const m of query({
         prompt: `${readFileSync(path, "utf8")}\n\n${RULES}`,
         options: {
           cwd: wt,
+          abortController,
           permissionMode: "bypassPermissions",
           allowDangerouslySkipPermissions: true,
           // For the project's CLAUDE.md. Its allow rules can't get past the hook.
@@ -159,8 +163,11 @@ export async function main(args: string[]): Promise<number> {
       }
       throw new Error("The agent ended without a result.");
     } catch (e) {
+      if (abortController.signal.aborted) return { transcript, reply: undefined };
       record(transcript, "error");
       throw e;
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -169,6 +176,11 @@ export async function main(args: string[]): Promise<number> {
   for (let n = 1; n <= TRIES; n++) {
     if (n > 1) fresh();
     const { transcript, reply } = await agent();
+    if (!reply) {
+      reasons = [`The agent ran out of time after ${ticket.minutes} minutes.`];
+      record(transcript, "timeout", reasons);
+      continue;
+    }
     // A stop is the agent following the ticket, so don't retry it.
     if (reply.status === "stop") {
       record(transcript, "stop");
@@ -182,7 +194,7 @@ export async function main(args: string[]): Promise<number> {
       git(wt, "add", "-A", "--", ...files);
       git(wt, "commit", "-q", "-m", title);
       sha = git(wt, "rev-parse", "HEAD").trim();
-      git(wt, "checkout", "-q", "--detach", sha);
+      git(wt, "checkout", "-qf", "--detach", sha);
       git(wt, "clean", "-fdq");
       reasons = gate();
     }
@@ -197,4 +209,10 @@ export async function main(args: string[]): Promise<number> {
   return 1;
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main)
+  process.exit(
+    await main(process.argv.slice(2)).catch((e) => {
+      console.error(e instanceof Error ? e.message : e);
+      return 4;
+    }),
+  );

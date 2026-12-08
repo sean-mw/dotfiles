@@ -40,6 +40,7 @@ function setup() {
   process.chdir(repo);
   writeFileSync("lib.js", `export function median(xs) {\n  const s = [...xs].sort((a, b) => a - b);\n  ${BUG}\n}\n`);
   writeFileSync(".gitignore", "deps/\n");
+  writeFileSync("snapshot.txt", "old\n");
   symlinkSync("lib.js", "link.js");
   symlinkSync(dir, "out");
   sh("git init -q && git add -A && git commit -qm init");
@@ -95,6 +96,21 @@ const tests: [string, () => Promise<void>][] = [
       writeFileSync(`${cwd}/needed`, "from an allowed command\n");
     };
     assert((await run(ticket)).code === 1 && runs().join() === "rejected,rejected,rejected", runs().join());
+  }],
+  ["a pass can't depend on a tracked file changed outside scope", async () => {
+    setup();
+    edit(/^check: .*$/m, "check: grep -q new snapshot.txt && bun median.check.js");
+    act = ({ cwd }) => {
+      fix(cwd);
+      writeFileSync(`${cwd}/snapshot.txt`, "new\n");
+    };
+    assert((await run(ticket)).code === 1 && runs().join() === "rejected,rejected,rejected", runs().join());
+  }],
+  ["an agent that runs out of time is a failed attempt", async () => {
+    setup();
+    edit(/^base: /m, "minutes: 0.001\nbase: ");
+    act = ({ abortController }) => new Promise((_, reject) => abortController.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    assert((await run(ticket)).code === 1 && runs().join() === "timeout,timeout,timeout", runs().join());
   }],
   ["each attempt starts from base plus the test", async () => {
     setup();
