@@ -156,6 +156,31 @@ const cases: [string, () => Promise<void>][] = [
     const r = (await answer({ action: "revise", reason: "widened" }, "done")).items[0];
     assert(calls("run").filter((c) => c.ticket).length === 3 && r.escalations.length === 1 && r.escalations[0].includes("widen the scope"), JSON.stringify(r));
   }],
+  ["--no-simplify goes straight to review, passing --focus and --reviewers", async () => {
+    setup([empty]);
+    await start("--no-simplify", "--focus", "architecture", "--reviewers", "2");
+    assert((await cli("next", dir)).need.kind === "done");
+    assert(calls("review")[0].args.join(" ").endsWith("--focus architecture --reviewers 2"), JSON.stringify(calls("review")));
+  }],
+  ["a run directory inside the repo must be ignored", async () => {
+    setup([]);
+    dir = resolve("run");
+    assert((await cli("start", dir, "--suite", "true")).code === 1, "refused while tracked");
+    writeFileSync(".gitignore", "run/\n");
+    sh("git add -A && git commit -qm ignore");
+    await start();
+  }],
+  ["accepting a fix that's already applied isn't a gap", async () => {
+    setup([{ ...empty, findings: [F] }, empty], [0]);
+    await start();
+    const fit = await answer({ fixed: [] }, "fit");
+    // -x changes the message, so only an empty pick shows it was applied.
+    sh(`git cherry-pick -x ${fit.items[0].sha}`);
+    await answer({ action: "accept", reason: "fits" }, "fold");
+    sh("git mv a.cleanup-1.test.js a.test.js");
+    const r = (await answer({}, "done")).items[0];
+    assert(!r.gaps.length && r.fixed.length === 1, JSON.stringify(r));
+  }],
   ["escalations past 5 go to known.md", async () => {
     setup([{ ...empty, unproven: Array.from({ length: 7 }, (_, i) => ({ summary: `u${i}` })) }]);
     await start();
@@ -163,6 +188,7 @@ const cases: [string, () => Promise<void>][] = [
     const r = (await answer({ items: Array.from({ length: 7 }, (_, id) => ({ id, action: "escalate", reason: "x" })) }, "done")).items[0];
     assert(r.escalations.length === 5 && r.unlisted === 2, JSON.stringify(r));
     assert(readFileSync(r.known, "utf8").match(/past the cap/g)?.length === 2);
+    assert(JSON.parse(readFileSync(resolve(dir, "state.json"), "utf8")).escalations.length === 7, "state keeps every escalation");
   }],
   ["a crashed review or ticket is reported as a gap", async () => {
     setup([{ ...empty, findings: [F] }], [4]);
