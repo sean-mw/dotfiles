@@ -1,0 +1,234 @@
+#!/usr/bin/env bun
+// Owns /cleanup's loop. State lives in DIR/state.json, so the agent keeps
+// nothing in mind: it asks next for one judgment, answers it, and this script
+// does the mechanical work up to the next one. Child scripts default to the
+// real review.ts and run.ts. CLEANUP_REVIEW and CLEANUP_RUN override them.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { z } from "zod@4.6.7";
+
+const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--base REF] [--setup CMD]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
+const MAX_ESCALATIONS = 5;
+// The marker review.ts gives each ticket's test file.
+const MARKED = /[._-]cleanup[-_]\d/;
+const FORMAT = "Fixed:\n  [ticket] file:line  what changed\n  [judgment] file:line  what changed\nNeeds you:\n1. file:line  the problem. (a) ..., recommended. (b) ...\nDropped: N. Unlisted escalations: N, in <known.md path>. Passes: N. Suite: <command>.";
+const OWN = "You are the author and own fit and intent. Every change must fit the codebase cleanly, so never add tech debt to make a check pass. Prefer fixing a cause to patching a symptom, and one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
+const reason = z.string().min(1).describe("One line.");
+const NEEDS = {
+  simplify: {
+    schema: z.object({ fixed: z.array(z.string()).describe("Each change you kept, as file:line  what changed.") }),
+    instructions: `Run the simplify skill. If the branch changed prose files, spawn a general-purpose agent with ${resolve(import.meta.dir, "writing.md")} and those files. Read the resulting diff against the goal and intent, and undo any change that doesn't fit or loses meaning. Don't commit. The script checks the suite and commits. ${OWN}`,
+  },
+  triage: {
+    schema: z.object({ items: z.array(z.object({ id: z.number().int(), action: z.enum(["fix", "drop", "escalate"]), reason: reason.describe("For a fix, what changed. Otherwise why.") })).describe("One per item.") }),
+    instructions: `The review couldn't prove these findings with a test, or they are design feedback with evidence. Decide each one. fix: it's cheap and fits, so fix it in the working tree now, without committing. drop: it doesn't matter. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. The script checks the suite and commits your fixes. ${OWN}`,
+  },
+  fit: {
+    schema: z.object({ action: z.enum(["accept", "reject"]), reason }),
+    instructions: `An agent fixed a proven finding in its own worktree. Read the diff and its concerns. Accept if it fits. Reject if it doesn't fit, if its test encodes current rather than intended behavior, or if a concern names a better fix. The reason is added to the ticket and it runs again. A second reject drops it. ${OWN}`,
+  },
+  stop: {
+    schema: z.object({ action: z.enum(["revise", "escalate"]), reason }),
+    instructions: `The ticket agent stopped and proposed something outside its ticket. Judge the proposal. revise: edit the ticket file (task, check or scope) and the script runs it again. escalate: the proposal needs the user. ${OWN}`,
+  },
+  fold: {
+    schema: z.object({}),
+    instructions: "These tests came with the tickets, each in its own file with cleanup-N in its name. Move each one into the test file where it belongs, in that file's style and up to the codebase's standards as if you wrote it (naming, shared setup, no overlap with existing tests), and delete the marked file. Don't commit. Answer {} and the script checks that no marked file remains and that the suite passes, then commits.",
+  },
+  done: {
+    schema: null,
+    instructions: `The run is over. Read the whole diff against the default branch. If it mixes unrelated changes or is too big to review in one sitting, add an escalation for splitting it. Then write the report from these items, in this format, naming every gap including a hit pass cap:\n${FORMAT}\nPut at most ${MAX_ESCALATIONS} escalations in Needs you. Don't push. End the run at the report without waiting for a reply.`,
+  },
+};
+type Kind = keyof typeof NEEDS;
+type Ticket = { path: string; where: string; title: string; rejects: number; done?: boolean };
+type State = {
+  dir: string; tier: string; cap: number; base?: string; setup?: string; suite: string;
+  pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
+  need: { kind: Kind; items: unknown[] } | null;
+  tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[]; wt?: string;
+  fixed: string[]; escalations: string[]; known: string[]; dropped: number; unlisted: number; gaps: string[]; capHit: boolean;
+};
+
+class Rejected extends Error {}
+class Usage extends Error {}
+const git = (...args: string[]) => {
+  const r = spawnSync("git", args, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed:\n${r.stderr.trim()}`);
+  return r.stdout.trim();
+};
+const tail = (s: string) => s.trimEnd().split("\n").slice(-20).join("\n");
+const suiteOk = (s: State) => {
+  const r = spawnSync("sh", ["-c", s.suite], { encoding: "utf8", maxBuffer: 1 << 30 });
+  return r.status === 0 ? null : tail(`${r.stdout}${r.stderr}${r.error?.message ?? ""}`) || `exit ${r.status}`;
+};
+const child = (env: string, fallback: string, args: string[]) => {
+  const r = spawnSync(process.env[env] ?? resolve(import.meta.dir, fallback), args, { encoding: "utf8", maxBuffer: 1 << 30 });
+  return { code: r.status ?? 4, out: r.stdout ?? "", err: `${r.stderr ?? ""}${r.error?.message ?? ""}` };
+};
+const where = (f: { file?: string; line?: number }) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ""}` : "design");
+const escalate = (s: State, text: string) =>
+  s.escalations.length < MAX_ESCALATIONS ? s.escalations.push(text) : (s.unlisted++, s.known.push(`${text} (escalated past the cap of ${MAX_ESCALATIONS})`));
+const drop = (s: State, text: string) => (s.dropped++, s.known.push(text));
+const gap = (s: State, what: string, r: { code: number; err: string }) => s.gaps.push(`${what} exited ${r.code}: ${tail(r.err)}`);
+const marked = () => git("ls-files", "-co", "--exclude-standard").split("\n").filter((f) => MARKED.test(f) && existsSync(f));
+// Checks the suite on the working tree, then commits it if anything changed.
+const commit = (s: State) => {
+  if (!git("status", "--porcelain")) return;
+  const fails = suiteOk(s);
+  if (fails) throw new Rejected(`The suite fails, so nothing was committed:\n${fails}`);
+  git("add", "-A");
+  git("commit", "-qm", "Review cleanup");
+};
+
+function save(s: State) {
+  const path = resolve(s.dir, "state.json");
+  writeFileSync(`${path}.tmp`, JSON.stringify(s, null, 2));
+  renameSync(`${path}.tmp`, path);
+  writeFileSync(resolve(s.dir, "known.md"), s.known.concat(s.escalations).map((l) => `- ${l}\n`).join(""));
+}
+const show = (s: State) => {
+  const { kind, items } = s.need!;
+  const { schema, instructions } = NEEDS[kind];
+  return JSON.stringify({ kind, items, instructions, answer_schema: schema && z.toJSONSchema(schema) }, null, 2);
+};
+
+// One mechanical step. Each step either sets a need or moves the phase on.
+function step(s: State) {
+  if (s.phase === "review") {
+    const args = [s.dir, "--tier", s.tier, ...(s.base ? ["--base", s.base] : []), ...(s.setup ? ["--setup", s.setup] : [])];
+    const r = child("CLEANUP_REVIEW", "review.ts", args);
+    Object.assign(s, { phase: "tickets", tickets: [], triage: [] });
+    let out;
+    try {
+      if (r.code === 0) out = JSON.parse(r.out);
+    } catch {}
+    if (!out) return gap(s, `review.ts on pass ${s.pass}`, r);
+    mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
+    out.findings.forEach((f: any, i: number) => {
+      const tests = [...readFileSync(f.test, "utf8").matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
+      const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
+      const title = f.fix.split("\n")[0];
+      const head = { check: f.check, suite: s.suite, scope: [f.file, ...tests], test: f.test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
+      // JSON is valid YAML, so values need no escaping.
+      writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${where(f)}: ${f.summary}\n\nFix: ${f.fix}\n`);
+      s.tickets.push({ path, where: where(f), title, rejects: 0 });
+    });
+    s.triage = [...out.unproven.map((u: any) => ({ kind: "unproven", ...u })), ...out.design.map((d: any) => ({ kind: "design", ...d }))];
+  } else if (s.phase === "tickets") {
+    const t = s.tickets.find((t) => !t.done);
+    if (!t) {
+      const r = s.wt ? child("CLEANUP_RUN", "../../lib/ticket/run.ts", ["--clean", s.wt]) : { code: 0, err: "" };
+      if (r.code) gap(s, `run.ts --clean ${s.wt}`, r);
+      return Object.assign(s, { phase: "triage", wt: undefined });
+    }
+    const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", s.wt ? ["--worktree", s.wt, t.path] : [t.path]);
+    s.wt ??= /^worktree (.+)$/m.exec(r.out)?.[1];
+    const sha = /^PASS (\w+)$/m.exec(r.out)?.[1];
+    if (r.code === 0 && sha) s.need = { kind: "fit", items: [{ ticket: t.path, sha, report: r.out, diff: git("show", sha) }] };
+    else if (r.code === 3) s.need = { kind: "stop", items: [{ ticket: t.path, proposal: r.out }] };
+    else if (r.code === 1) (t.done = true), escalate(s, `${t.where} ${t.title}: the ticket failed, see ${t.path}`);
+    else (t.done = true), gap(s, `run.ts ${t.path}`, r);
+  } else if (s.phase === "triage") {
+    s.phase = "fold";
+    if (s.triage.length) s.need = { kind: "triage", items: s.triage.map((x, id) => ({ id, ...x })) };
+  } else if (s.phase === "fold") {
+    s.phase = "end";
+    const files = marked();
+    if (files.length) s.need = { kind: "fold", items: files };
+  } else {
+    const head = git("rev-parse", "HEAD");
+    if (head !== s.head && s.pass < s.cap) return Object.assign(s, { phase: "review", pass: s.pass + 1, head });
+    s.capHit = head !== s.head;
+    const report = { fixed: s.fixed, escalations: s.escalations, dropped: s.dropped, unlisted: s.unlisted, known: resolve(s.dir, "known.md"), passes: s.pass, capHit: s.capHit, gaps: s.gaps, suite: s.suite };
+    s.need = { kind: "done", items: [report] };
+  }
+}
+
+// Validates an answer and does what it asks. Throws Rejected, leaving the need pending.
+function apply(s: State, raw: string) {
+  const { kind, items } = s.need!;
+  const { schema } = NEEDS[kind];
+  if (!schema) throw new Rejected("The run is done. Write the report.");
+  let json;
+  try {
+    json = JSON.parse(raw.startsWith("@") ? readFileSync(raw.slice(1), "utf8") : raw);
+  } catch (e) {
+    throw new Rejected(`The answer isn't JSON: ${e}`);
+  }
+  const parsed = schema.safeParse(json);
+  if (!parsed.success) throw new Rejected(`The answer doesn't match answer_schema:\n${z.prettifyError(parsed.error)}`);
+  const a: any = parsed.data;
+  const t = s.tickets.find((t) => !t.done)!;
+  if (kind === "simplify") {
+    commit(s);
+    s.fixed.push(...a.fixed.map((f: string) => `[judgment] ${f}`));
+    Object.assign(s, { pass: 1, head: git("rev-parse", "HEAD"), phase: "review" });
+  } else if (kind === "triage") {
+    const ids = a.items.map((x: any) => x.id).sort((x: number, y: number) => x - y);
+    if (ids.join() !== items.map((_, i) => i).join()) throw new Rejected(`Answer each id from 0 to ${items.length - 1} exactly once.`);
+    commit(s);
+    for (const { id, action, reason } of a.items) {
+      const text = `${where(s.triage[id])} ${s.triage[id].summary}`;
+      if (action === "fix") s.fixed.push(`[judgment] ${where(s.triage[id])} ${reason}`);
+      else if (action === "drop") drop(s, `${text} Dropped: ${reason}`);
+      else escalate(s, `${text} ${reason}`);
+    }
+  } else if (kind === "fit" && a.action === "accept") {
+    const r = spawnSync("git", ["cherry-pick", (items[0] as any).sha], { encoding: "utf8" });
+    if (r.status === 0) s.fixed.push(`[ticket] ${t.where} ${t.title}`);
+    else spawnSync("git", ["cherry-pick", "--abort"]), gap(s, `git cherry-pick for ${t.path}`, { code: r.status ?? 4, err: r.stderr });
+    t.done = true;
+  } else if (kind === "fit") {
+    if (++t.rejects < 2) writeFileSync(t.path, `${readFileSync(t.path, "utf8")}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
+    else (t.done = true), drop(s, `${t.where} ${t.title} Its fix was rejected twice: ${a.reason}`);
+  } else if (kind === "stop" && a.action === "escalate") {
+    t.done = true;
+    escalate(s, `${t.where} ${t.title} ${a.reason}`);
+  } else if (kind === "fold") {
+    const left = marked();
+    if (left.length) throw new Rejected(`Marked test files remain: ${left.join(", ")}`);
+    commit(s);
+  }
+}
+
+export async function main(args: string[]): Promise<number> {
+  const [cmd, d, ...rest] = args;
+  const dir = d && resolve(d);
+  const statePath = dir && resolve(dir, "state.json");
+  try {
+    if (cmd === "start" && dir) {
+      const { values } = parseArgs({ args: rest, options: { tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, base: { type: "string" }, setup: { type: "string" }, suite: { type: "string" } } });
+      const cap = Number(values.passes);
+      if (!["normal", "high"].includes(values.tier) || !Number.isInteger(cap) || cap < 1 || !values.suite) throw new Usage();
+      if (existsSync(statePath)) throw new Rejected(`${dir} already has a run. Use next, or start in a new directory.`);
+      if (git("status", "--porcelain")) throw new Rejected("The working tree isn't clean. Commit first.");
+      const s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, pass: 0, head: "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], dropped: 0, unlisted: 0, gaps: [], capHit: false, need: { kind: "simplify", items: [] } } as State;
+      const fails = suiteOk(s);
+      if (fails) throw new Rejected(`The suite fails, and cleanup expects working code:\n${fails}`);
+      mkdirSync(dir, { recursive: true });
+      save(s);
+      return 0;
+    }
+    if ((cmd !== "next" || rest.length) && (cmd !== "answer" || rest.length !== 1)) throw new Usage();
+    if (!existsSync(statePath)) throw new Rejected(`${dir} has no run. Use start.`);
+    const s: State = JSON.parse(readFileSync(statePath, "utf8"));
+    if (cmd === "answer" && s.need) {
+      apply(s, rest[0]);
+      s.need = null;
+      save(s);
+    }
+    // A run that crashed between needs picks up here.
+    while (!s.need) step(s), save(s);
+    console.log(show(s));
+    return 0;
+  } catch (e) {
+    if (e instanceof Usage || (e as { code?: string }).code?.startsWith("ERR_PARSE_ARGS")) return console.error(USAGE), 2;
+    console.error(e instanceof Error ? e.message : e);
+    return e instanceof Rejected ? 1 : 4;
+  }
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));

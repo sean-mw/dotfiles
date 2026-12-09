@@ -1,0 +1,184 @@
+// Tests for home/.claude/skills/cleanup/cleanup.ts, with stand-in review.ts
+// and run.ts that play canned outcomes from a plan file. Run with
+// `bun test/cleanup.ts`.
+import { execSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+const { main } = await import("../home/.claude/skills/cleanup/cleanup.ts");
+
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" });
+const sh = (cmd: string, cwd = ".") => execSync(cmd, { cwd, encoding: "utf8" }).trim();
+const stubs = mkdtempSync(resolve(tmpdir(), "cleanup-stubs-"));
+// Each stand-in takes the next entry of its list in $PLAN and logs its args.
+// A review entry is its output, or an exit code. A run entry is an exit code,
+// and a PASS commits a marked test file in the stand-in's worktree.
+const stub = (name: string, body: string) => {
+  const path = resolve(stubs, name);
+  writeFileSync(path, `#!/usr/bin/env bun
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+const args = process.argv.slice(2);
+const plan = JSON.parse(readFileSync(process.env.PLAN, "utf8"));
+appendFileSync(process.env.PLAN + ".log", JSON.stringify({ name: "${name}", args, ticket: args.at(-1).endsWith(".md") ? readFileSync(args.at(-1), "utf8") : "" }) + "\\n");
+${body}
+`);
+  chmodSync(path, 0o755);
+  return path;
+};
+process.env.CLEANUP_REVIEW = stub("review", `const next = plan.review.shift();
+writeFileSync(process.env.PLAN, JSON.stringify(plan));
+if (typeof next === "number") process.exit(next);
+console.log(JSON.stringify(next));`);
+process.env.CLEANUP_RUN = stub("run", `if (args[0] === "--clean") process.exit(execSync("git worktree remove --force " + args[1]) && 0);
+const code = plan.run.shift();
+writeFileSync(process.env.PLAN, JSON.stringify(plan));
+if (code === 4) process.exit(4);
+const wt = args[0] === "--worktree" ? args[1] : mkdtempSync("/tmp/cleanup-wt-");
+if (args[0] !== "--worktree") execSync("git worktree add -q --detach " + wt);
+console.log("worktree " + wt);
+if (code === 0) {
+  execSync("git checkout -qf --detach " + execSync("git rev-parse HEAD").toString().trim() + " && git clean -fdq", { cwd: wt });
+  writeFileSync(wt + "/a.cleanup-1.test.js", "test\\n");
+  execSync("git add -A && git commit -qm fix", { cwd: wt });
+  console.log("PASS " + execSync("git rev-parse HEAD", { cwd: wt }).toString());
+} else console.log(code === 3 ? "STOP on attempt 1\\nwiden the scope" : "FAIL after 3 attempts");
+process.exit(code);`);
+
+const F = { file: "a.js", line: 1, summary: "bug", fix: "Fix a.", check: "true", test: resolve(stubs, "1.patch") };
+writeFileSync(F.test, "+++ b/a.cleanup-1.test.js\n");
+let dir = "";
+let flag = "";
+// A clean repo, a suite that fails while \`flag\` exists, and a plan.
+function setup(review: unknown[], run: number[] = []) {
+  const tmp = mkdtempSync(resolve(tmpdir(), "cleanup-"));
+  dir = resolve(tmp, "run");
+  flag = resolve(tmp, "suite-fails");
+  process.chdir(mkdtempSync(resolve(tmpdir(), "cleanup-repo-")));
+  writeFileSync("a.js", "1\n");
+  sh("git init -q -b main && git add -A && git commit -qm init");
+  process.env.PLAN = resolve(tmp, "plan.json");
+  writeFileSync(process.env.PLAN, JSON.stringify({ review, run }));
+  writeFileSync(`${process.env.PLAN}.log`, "");
+}
+const calls = (name: string) => readFileSync(`${process.env.PLAN}.log`, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((c) => c.name === name);
+const empty = { findings: [], unproven: [], design: [] };
+async function cli(...args: string[]) {
+  let out = "";
+  const log = console.log;
+  const err = console.error;
+  console.log = console.error = (...a: unknown[]) => void (out += a.join(" "));
+  try {
+    const code = await main(args);
+    return { code, out, need: code === 0 && out ? JSON.parse(out) : undefined };
+  } finally {
+    Object.assign(console, { log, error: err });
+  }
+}
+async function answer(json: unknown, kind?: string) {
+  const r = await cli("answer", dir, JSON.stringify(json));
+  assert(r.code === 0, r.out);
+  if (kind) assert(r.need.kind === kind, `expected ${kind}, got ${r.out}`);
+  return r.need;
+}
+async function start(...args: string[]) {
+  const r = await cli("start", dir, "--suite", `test ! -e ${flag}`, ...args);
+  assert(r.code === 0, r.out);
+}
+// Starts, answers simplify, and accepts the first fit.
+async function toFold(...args: string[]) {
+  await start(...args);
+  await answer({ fixed: [] }, "fit");
+  return answer({ action: "accept", reason: "fits" }, "fold");
+}
+
+const cases: [string, () => Promise<void>][] = [
+  ["a run reaches done once a pass leaves HEAD unchanged", async () => {
+    setup([{ ...empty, findings: [F] }, empty], [0]);
+    const fold = await toFold();
+    assert(fold.items.join() === "a.cleanup-1.test.js", JSON.stringify(fold));
+    sh("git mv a.cleanup-1.test.js a.test.js");
+    const done = await answer({}, "done");
+    const r = done.items[0];
+    assert(r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a.", JSON.stringify(r));
+    assert(sh("git log --format=%s").split("\n").join() === "Review cleanup,fix,init" && !sh("git status --porcelain"));
+    assert(sh("git worktree list").split("\n").length === 1, "the ticket worktree is cleaned");
+  }],
+  ["next repeats the pending need without rerunning anything", async () => {
+    setup([{ ...empty, findings: [F] }], [0]);
+    await start();
+    await answer({ fixed: [] }, "fit");
+    const [a, b] = [await cli("next", dir), await cli("next", dir)];
+    assert(a.out === b.out && a.need.kind === "fit" && calls("run").length === 1 && calls("review").length === 1);
+  }],
+  ["a bad answer is rejected and its need stays pending", async () => {
+    setup([{ ...empty, unproven: [{ summary: "u1" }, { summary: "u2" }] }]);
+    await start();
+    await answer({ fixed: [] }, "triage");
+    for (const bad of ['{"items":[{"id":0,"action":"drop","reason":"x"}]}', '{"items":[{"id":0,"action":"maybe","reason":"x"},{"id":1,"action":"drop","reason":"x"}]}', "nope"])
+      assert((await cli("answer", dir, bad)).code === 1, bad);
+    assert((await cli("next", dir)).need.kind === "triage");
+  }],
+  ["a rejected fit reruns with the reason, and a second reject drops it", async () => {
+    setup([{ ...empty, findings: [F] }], [0, 0]);
+    await start();
+    await answer({ fixed: [] }, "fit");
+    await answer({ action: "reject", reason: "wrong layer" }, "fit");
+    assert(calls("run").filter((c) => c.ticket).at(-1).ticket.includes("rejected for fit: wrong layer"));
+    const r = (await answer({ action: "reject", reason: "still wrong" }, "done")).items[0];
+    assert(r.dropped === 1 && !r.fixed.length && sh("git log --format=%s") === "init", JSON.stringify(r));
+    assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("still wrong"));
+  }],
+  ["fold is rejected while a marked file remains or the suite fails", async () => {
+    setup([{ ...empty, findings: [F] }, empty], [0]);
+    await toFold();
+    assert((await cli("answer", dir, "{}")).code === 1, "a marked file remains");
+    sh("git mv a.cleanup-1.test.js a.test.js");
+    writeFileSync(flag, "");
+    assert((await cli("answer", dir, "{}")).code === 1, "the suite fails");
+    assert((await cli("next", dir)).need.kind === "fold");
+    sh(`rm ${flag}`);
+    await answer({}, "done");
+  }],
+  ["the pass cap ends the run and is recorded", async () => {
+    setup([{ ...empty, findings: [F] }], [0]);
+    await toFold("--passes", "1");
+    sh("git mv a.cleanup-1.test.js a.test.js");
+    const r = (await answer({}, "done")).items[0];
+    assert(r.capHit && r.passes === 1 && calls("review").length === 1, JSON.stringify(r));
+  }],
+  ["escalations past 5 go to known.md", async () => {
+    setup([{ ...empty, unproven: Array.from({ length: 7 }, (_, i) => ({ summary: `u${i}` })) }]);
+    await start();
+    await answer({ fixed: [] }, "triage");
+    const r = (await answer({ items: Array.from({ length: 7 }, (_, id) => ({ id, action: "escalate", reason: "x" })) }, "done")).items[0];
+    assert(r.escalations.length === 5 && r.unlisted === 2, JSON.stringify(r));
+    assert(readFileSync(r.known, "utf8").match(/past the cap/g)?.length === 2);
+  }],
+  ["a crashed review or ticket is reported as a gap", async () => {
+    setup([{ ...empty, findings: [F] }], [4]);
+    await start();
+    const r = (await answer({ fixed: [] }, "done")).items[0];
+    assert(r.gaps.length === 1 && r.gaps[0].startsWith("run.ts") && r.gaps[0].includes("exited 4"), JSON.stringify(r));
+    setup([1]);
+    await start();
+    const g = (await answer({ fixed: [] }, "done")).items[0].gaps;
+    assert(g.length === 1 && g[0].startsWith("review.ts"), JSON.stringify(g));
+  }],
+];
+
+function assert(ok: unknown, msg = "assertion failed"): asserts ok {
+  if (!ok) throw new Error(msg);
+}
+let failed = 0;
+for (const [name, fn] of cases) {
+  try {
+    await fn();
+    console.log("pass", name);
+  } catch (e) {
+    failed++;
+    console.log("FAIL", name, String(e));
+  }
+}
+process.exit(failed ? 1 : 0);
