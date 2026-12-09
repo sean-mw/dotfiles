@@ -51,7 +51,7 @@ type State = {
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
   need: { kind: Kind; items: unknown[] } | null;
   tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[]; wt?: string;
-  focus?: string; reviewers?: string; reviewFailed?: boolean;
+  focus?: string; reviewers?: string;
   fixed: string[]; escalations: string[]; known: string[]; dropped: number; gaps: string[];
 };
 
@@ -121,7 +121,7 @@ function step(s: State) {
         if (r.code === 0) out = JSON.parse(r.out);
       } catch {}
     }
-    if (!out) return gap(s, `review.ts on pass ${s.pass}, twice`, r!), Object.assign(s, { phase: "end", reviewFailed: true });
+    if (!out) return gap(s, `review.ts on pass ${s.pass}, twice`, r!), Object.assign(s, { phase: "end" });
     mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
     out.findings.forEach((f: any, i: number) => {
       const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
@@ -160,7 +160,7 @@ function step(s: State) {
     const head = git("rev-parse", "HEAD");
     if (head !== s.head && s.pass < s.cap) return Object.assign(s, { phase: "review", pass: s.pass + 1, head });
     const capHit = head !== s.head;
-    const report = { converged: !capHit && !s.reviewFailed, fixed: s.fixed, escalations: s.escalations.slice(0, MAX_ESCALATIONS), dropped: s.dropped, unlisted: Math.max(0, s.escalations.length - MAX_ESCALATIONS), known: resolve(s.dir, "known.md"), passes: s.pass, capHit, gaps: s.gaps, suite: s.suite };
+    const report = { converged: !capHit && !s.gaps.length, fixed: s.fixed, escalations: s.escalations.slice(0, MAX_ESCALATIONS), dropped: s.dropped, unlisted: Math.max(0, s.escalations.length - MAX_ESCALATIONS), known: resolve(s.dir, "known.md"), passes: s.pass, capHit, gaps: s.gaps, suite: s.suite };
     s.need = { kind: "done", items: [report] };
   }
 }
