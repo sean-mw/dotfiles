@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { parseDocument } from "yaml@2.9.1";
 import { z } from "zod@4.6.7";
 
 const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--base REF] [--setup CMD] [--focus F] [--reviewers N] [--no-simplify]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
@@ -205,8 +206,11 @@ function apply(s: State, raw: string) {
     t.done = true;
   } else if (kind === "fit") {
     if (++t.rejects < 2) {
-      const md = readFileSync(t.path, "utf8");
-      writeFileSync(t.path, `${a.scope ? md.replace(/^scope: .*$/m, () => `scope: ${JSON.stringify(a.scope)}`) : md}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
+      // As a Document, like run.ts, so a block-list scope written on a revise is replaced too.
+      const [, head, body] = readFileSync(t.path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)!;
+      const doc = parseDocument(head);
+      if (a.scope) doc.set("scope", a.scope);
+      writeFileSync(t.path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
     }
     else (t.done = true), drop(s, `${t.where} ${t.title} Its fix was rejected twice: ${a.reason}`);
   } else if (kind === "stop" && a.action === "revise") {

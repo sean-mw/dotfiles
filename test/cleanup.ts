@@ -5,6 +5,7 @@ import { execSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { parse } from "yaml@2.9.1";
 
 const { main } = await import("../home/.claude/skills/cleanup/cleanup.ts");
 
@@ -133,7 +134,7 @@ const cases: [string, () => Promise<void>][] = [
     await answer({ fixed: [] }, "fit");
     await answer({ action: "reject", reason: "wrong layer", scope: ["a.js", "b.js"] }, "fit");
     const { ticket } = calls("run").filter((c) => c.ticket).at(-1);
-    assert(ticket.includes("rejected for fit: wrong layer") && ticket.includes('scope: ["a.js","b.js"]'), ticket);
+    assert(ticket.includes("rejected for fit: wrong layer") && parse(ticket.split("---\n")[1]).scope.join() === "a.js,b.js", ticket);
     const r = (await answer({ action: "reject", reason: "still wrong" }, "done")).items[0];
     assert(r.dropped === 1 && !r.fixed.length && sh("git log --format=%s") === "init", JSON.stringify(r));
     assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("still wrong"));
