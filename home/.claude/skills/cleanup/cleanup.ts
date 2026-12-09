@@ -44,7 +44,7 @@ const NEEDS = {
   },
 };
 type Kind = keyof typeof NEEDS;
-type Ticket = { path: string; where: string; title: string; rejects: number; revisions: number; done?: boolean };
+type Ticket = { path: string; where: string; title: string; rejects: number; revisions: number; done?: boolean; tests?: string[] };
 type State = {
   dir: string; tier: string; cap: number; base?: string; setup?: string; suite: string;
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
@@ -74,7 +74,8 @@ const where = (f: { file?: string; line?: number }) => (f.file ? `${f.file}${f.l
 const escalate = (s: State, text: string) => s.escalations.push(text);
 const drop = (s: State, text: string) => (s.dropped++, s.known.push(text));
 const gap = (s: State, what: string, r: { code: number; err: string }) => s.gaps.push(`${what} exited ${r.code}: ${tail(r.err)}`);
-const marked = () => git("ls-files", "-co", "--exclude-standard").split("\n").filter((f) => MARKED.test(f) && existsSync(f));
+// Only marked files that accepted fixes added, so a project file named like one stays put.
+const marked = (s: State) => s.tickets.flatMap((t) => t.tests ?? []).filter((f) => existsSync(f));
 // Checks the suite on the working tree, then commits it if anything changed.
 const commit = (s: State) => {
   if (!git("status", "--porcelain")) return;
@@ -141,7 +142,7 @@ function step(s: State) {
     if (s.triage.length) s.need = { kind: "triage", items: s.triage.map((x, id) => ({ id, ...x })) };
   } else if (s.phase === "fold") {
     s.phase = "end";
-    const files = marked();
+    const files = marked(s);
     if (files.length) s.need = { kind: "fold", items: files };
   } else {
     const head = git("rev-parse", "HEAD");
@@ -184,7 +185,10 @@ function apply(s: State, raw: string) {
     const { sha } = items[0] as { sha: string };
     // --empty=drop, so a fix already applied, say by a run that crashed before saving, counts as done.
     const r = spawnSync("git", ["cherry-pick", "--empty=drop", sha], { encoding: "utf8" });
-    if (r.status === 0) s.fixed.push(`[ticket] ${t.where} ${t.title}`);
+    if (r.status === 0) {
+      s.fixed.push(`[ticket] ${t.where} ${t.title}`);
+      t.tests = git("diff-tree", "--no-commit-id", "--name-only", "--diff-filter=A", "-r", sha).split("\n").filter((f) => MARKED.test(f));
+    }
     else spawnSync("git", ["cherry-pick", "--abort"]), gap(s, `git cherry-pick for ${t.path}`, { code: r.status ?? 4, err: r.stderr });
     t.done = true;
   } else if (kind === "fit") {
@@ -196,7 +200,7 @@ function apply(s: State, raw: string) {
     t.done = true;
     escalate(s, `${t.where} ${t.title} ${a.reason}`);
   } else if (kind === "fold") {
-    const left = marked();
+    const left = marked(s);
     if (left.length) throw new Rejected(`Marked test files remain: ${left.join(", ")}`);
     commit(s);
   }
