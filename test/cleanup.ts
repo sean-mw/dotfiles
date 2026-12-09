@@ -95,15 +95,21 @@ async function toFold(...args: string[]) {
 
 const cases: [string, () => Promise<void>][] = [
   ["a run reaches done once a pass leaves HEAD unchanged", async () => {
-    setup([{ ...empty, findings: [F] }, empty], [0]);
+    setup([{ ...empty, findings: [{ ...F, fix: "Fix a\nacross lines. More." }] }, empty], [0]);
     const fold = await toFold();
     assert(fold.items.join() === "a.cleanup-1.test.js", JSON.stringify(fold));
     sh("git mv a.cleanup-1.test.js a.test.js");
     const done = await answer({}, "done");
     const r = done.items[0];
-    assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a.", JSON.stringify(r));
+    assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a", JSON.stringify(r));
     assert(sh("git log --format=%s").split("\n").join() === "Fold the cleanup tests into the suite,fix,init" && !sh("git status --porcelain"));
     assert(sh("git worktree list").split("\n").length === 1, "the ticket worktree is cleaned");
+  }],
+  ["start runs the suite from the repo root, even from a subdirectory", async () => {
+    setup([]);
+    mkdirSync("src");
+    process.chdir("src");
+    assert((await cli("start", dir, "--suite", "test -f a.js")).code === 0);
   }],
   ["fold offers only the tickets' tests, even run from a subdirectory", async () => {
     setup([{ ...empty, findings: [F] }], [0]);
@@ -126,12 +132,17 @@ const cases: [string, () => Promise<void>][] = [
     await answer({ fixed: [] }, "triage");
     for (const bad of ['{"items":[{"id":0,"action":"drop","reason":"x"}]}', '{"items":[{"id":0,"action":"maybe","reason":"x"},{"id":1,"action":"drop","reason":"x"}]}', "nope"])
       assert((await cli("answer", dir, bad)).code === 1, bad);
+    writeFileSync("a.js", "2\n");
+    assert((await cli("answer", dir, '{"items":[{"id":0,"action":"drop","reason":"x"},{"id":1,"action":"drop","reason":"x"}]}')).code === 1, "a change with no fix");
     assert((await cli("next", dir)).need.kind === "triage");
+    assert((await cli("next")).code === 2, "no DIR is a usage error");
   }],
   ["a rejected fit reruns with the reason, and a second reject drops it", async () => {
     setup([{ ...empty, findings: [F] }], [0, 0]);
     await start();
-    await answer({ fixed: [] }, "fit");
+    const fit = await answer({ fixed: [] }, "fit");
+    // A revise may leave scope as a block list.
+    writeFileSync(fit.items[0].ticket, readFileSync(fit.items[0].ticket, "utf8").replace(/^scope: .*$/m, "scope:\n  - a.js"));
     await answer({ action: "reject", reason: "wrong layer", scope: ["a.js", "b.js"] }, "fit");
     const { ticket } = calls("run").filter((c) => c.ticket).at(-1);
     assert(ticket.includes("rejected for fit: wrong layer") && parse(ticket.split("---\n")[1]).scope.join() === "a.js,b.js", ticket);
@@ -199,11 +210,11 @@ const cases: [string, () => Promise<void>][] = [
     assert(readFileSync(r.known, "utf8").match(/past the cap/g)?.length === 2);
     assert(JSON.parse(readFileSync(resolve(dir, "state.json"), "utf8")).escalations.length === 7, "state keeps every escalation");
   }],
-  ["a crashed review or ticket is reported as a gap", async () => {
+  ["a crashed ticket is a gap, and the run isn't converged", async () => {
     setup([{ ...empty, findings: [F] }], [4]);
     await start();
     const r = (await answer({ fixed: [] }, "done")).items[0];
-    assert(r.gaps.length === 1 && r.gaps[0].startsWith("run.ts") && r.gaps[0].includes("exited 4"), JSON.stringify(r));
+    assert(!r.converged && r.gaps.length === 1 && r.gaps[0].startsWith("run.ts") && r.gaps[0].includes("exited 4"), JSON.stringify(r));
   }],
   ["a review is retried once, and failing twice ends the run unconverged", async () => {
     setup([1, empty]);

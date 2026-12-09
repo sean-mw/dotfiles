@@ -92,6 +92,12 @@ const tests: [string, () => Promise<void>][] = [
     assert(sh(`git show --name-only --format=%s ${sha}`) === "Fix the median of an even list\n\nlib.js\nmedian.check.js", sh(`git show --stat ${sha}`));
     assert(readFileSync(ticket, "utf8").includes("# the reviewer's test"), "the comment survives");
   }],
+  ["an attempt that changes nothing is rejected as such, even with a test patch", async () => {
+    setup();
+    assert((await run(ticket)).code === 1);
+    const first = readFileSync(ticket.replace(/\.md$/, ".run-1.md"), "utf8");
+    assert(first.includes("Nothing in scope changed."), first);
+  }],
   ["a pass can't depend on files written outside scope", async () => {
     setup();
     edit(/^check: .*$/m, "check: test -f needed && bun median.check.js");
