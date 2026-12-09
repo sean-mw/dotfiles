@@ -11,6 +11,7 @@ import { z } from "zod@4.6.7";
 
 const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--base REF] [--setup CMD]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
 const MAX_ESCALATIONS = 5;
+const MAX_REVISIONS = 2;
 // The marker review.ts gives each ticket's test file.
 const MARKED = /[._-]cleanup[-_]\d/;
 const FORMAT = "Fixed:\n  [ticket] file:line  what changed\n  [judgment] file:line  what changed\nNeeds you:\n1. file:line  the problem. (a) ..., recommended. (b) ...\nDropped: N. Unlisted escalations: N, in <known.md path>. Passes: N. Suite: <command>.";
@@ -31,7 +32,7 @@ const NEEDS = {
   },
   stop: {
     schema: z.object({ action: z.enum(["revise", "escalate"]), reason }),
-    instructions: `The ticket agent stopped and proposed something outside its ticket. Judge the proposal. revise: edit the ticket file (task, check or scope) and the script runs it again. escalate: the proposal needs the user. ${OWN}`,
+    instructions: `The ticket agent stopped and proposed something outside its ticket. Judge the proposal. revise: edit the ticket file (task, check or scope) and the script runs it again. escalate: the proposal needs the user. After ${MAX_REVISIONS} revisions, another stop escalates on its own. ${OWN}`,
   },
   fold: {
     schema: z.object({}),
@@ -43,7 +44,7 @@ const NEEDS = {
   },
 };
 type Kind = keyof typeof NEEDS;
-type Ticket = { path: string; where: string; title: string; rejects: number; done?: boolean };
+type Ticket = { path: string; where: string; title: string; rejects: number; revisions: number; done?: boolean };
 type State = {
   dir: string; tier: string; cap: number; base?: string; setup?: string; suite: string;
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
@@ -114,7 +115,7 @@ function step(s: State) {
       const head = { check: f.check, suite: s.suite, scope: [f.file, ...tests], test: f.test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
       // JSON is valid YAML, so values need no escaping.
       writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${where(f)}: ${f.summary}\n\nFix: ${f.fix}\n`);
-      s.tickets.push({ path, where: where(f), title, rejects: 0 });
+      s.tickets.push({ path, where: where(f), title, rejects: 0, revisions: 0 });
     });
     s.triage = [...out.unproven.map((u: any) => ({ kind: "unproven", ...u })), ...out.design.map((d: any) => ({ kind: "design", ...d }))];
   } else if (s.phase === "tickets") {
@@ -128,6 +129,7 @@ function step(s: State) {
     s.wt ??= /^worktree (.+)$/m.exec(r.out)?.[1];
     const sha = /^PASS (\w+)$/m.exec(r.out)?.[1];
     if (r.code === 0 && sha) s.need = { kind: "fit", items: [{ ticket: t.path, sha, report: r.out, diff: git("show", sha) }] };
+    else if (r.code === 3 && t.revisions >= MAX_REVISIONS) (t.done = true), escalate(s, `${t.where} ${t.title}: stopped again after ${MAX_REVISIONS} revisions. ${r.out.replace(/\s+/g, " ").trim()}`);
     else if (r.code === 3) s.need = { kind: "stop", items: [{ ticket: t.path, proposal: r.out }] };
     else if (r.code === 1) (t.done = true), escalate(s, `${t.where} ${t.title}: the ticket failed, see ${t.path}`);
     else (t.done = true), gap(s, `run.ts ${t.path}`, r);
@@ -184,7 +186,9 @@ function apply(s: State, raw: string) {
   } else if (kind === "fit") {
     if (++t.rejects < 2) writeFileSync(t.path, `${readFileSync(t.path, "utf8")}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
     else (t.done = true), drop(s, `${t.where} ${t.title} Its fix was rejected twice: ${a.reason}`);
-  } else if (kind === "stop" && a.action === "escalate") {
+  } else if (kind === "stop" && a.action === "revise") {
+    t.revisions++;
+  } else if (kind === "stop") {
     t.done = true;
     escalate(s, `${t.where} ${t.title} ${a.reason}`);
   } else if (kind === "fold") {

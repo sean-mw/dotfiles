@@ -148,6 +148,14 @@ const cases: [string, () => Promise<void>][] = [
     const r = (await answer({}, "done")).items[0];
     assert(r.capHit && r.passes === 1 && calls("review").length === 1, JSON.stringify(r));
   }],
+  ["a third stop after two revisions escalates with its proposal", async () => {
+    setup([{ ...empty, findings: [F] }], [3, 3, 3]);
+    await start();
+    await answer({ fixed: [] }, "stop");
+    await answer({ action: "revise", reason: "widened" }, "stop");
+    const r = (await answer({ action: "revise", reason: "widened" }, "done")).items[0];
+    assert(calls("run").filter((c) => c.ticket).length === 3 && r.escalations.length === 1 && r.escalations[0].includes("widen the scope"), JSON.stringify(r));
+  }],
   ["escalations past 5 go to known.md", async () => {
     setup([{ ...empty, unproven: Array.from({ length: 7 }, (_, i) => ({ summary: `u${i}` })) }]);
     await start();
