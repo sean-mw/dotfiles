@@ -6,6 +6,8 @@
 // finding whose check passes on the current code is disproved and dropped.
 // Issues listed in DIR/known.md are not reported again. Prints findings,
 // unproven, design and stats as JSON, and appends the stats to DIR/log.jsonl.
+// The prover has unrestricted Bash and the finders have Bash, which is fine
+// since everything runs in a disposable local worktree.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -49,7 +51,7 @@ const BAR = {
     "Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Never fabricate a state that real use can't produce, such as a faked crash mid-run, a planted lock file or impossible input.",
   high: "Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
 };
-const USAGE = "usage: review.ts DIR [--base REF] [--focus implementation|architecture] [--tier normal|high] [--reviewers N]";
+const USAGE = "usage: review.ts DIR [--base REF] [--focus implementation|architecture] [--tier normal|high] [--reviewers N] [--setup CMD]";
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -91,6 +93,7 @@ export async function main(args: string[]): Promise<number> {
         focus: { type: "string", default: "implementation" },
         tier: { type: "string", default: "normal" },
         reviewers: { type: "string", default: "3" },
+        setup: { type: "string" },
       },
     }));
   } catch {}
@@ -130,14 +133,27 @@ export async function main(args: string[]): Promise<number> {
       if (!merged.has(key)) merged.set(key, f);
     }
     const candidates = [...merged.values()];
-    const prover = `A review of the diff from ${base} to HEAD reported these findings:\n${candidates.map((f, i) => `${i + 1}. ${f.file}${f.line ? `:${f.line}` : ""}: ${f.summary}`).join("\n")}\n\nFor each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Install dependencies first if the tests need them. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number.`;
+    const prover = `A review of the diff from ${base} to HEAD reported these findings:\n${candidates.map((f, i) => `${i + 1}. ${f.file}${f.line ? `:${f.line}` : ""}: ${f.summary}`).join("\n")}\n\nFor each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number.`;
+    if (candidates.length && values.setup) {
+      const r = spawnSync("sh", ["-c", values.setup], { cwd: wt, encoding: "utf8", maxBuffer: 1 << 30, timeout: 10 * 60 * 1000 });
+      if (r.status !== 0) throw new Error(`setup failed:\n${r.stdout}${r.stderr}`);
+    }
     const { proofs } = candidates.length ? await ask(Proofs, prover, wt) : { proofs: [] };
-    // So each check sees only the committed tests. No -x, so installed dependencies stay.
-    git(wt, "reset", "-q", "--hard");
-    git(wt, "clean", "-fdq");
+    // A patch may only add marked test files, so no source edit rides along into a ticket.
     const patches = new Map<string, string>();
-    for (const c of git(wt, "rev-list", "--reverse", `${head}..HEAD`).split("\n").filter(Boolean))
+    for (const c of git(wt, "rev-list", "--reverse", `${head}..HEAD`).split("\n").filter(Boolean)) {
+      const names = (...filter: string[]) => git(wt, "diff", "--name-only", "-z", "--no-renames", ...filter, `${c}^`, c).split("\0").filter(Boolean);
+      const touched = names();
+      if (touched.join("\0") !== names("--diff-filter=A").join("\0") || !touched.every((f) => /[._-]cleanup[-_]\d/.test(f))) continue;
       patches.set(git(wt, "log", "-1", "--format=%s", c).trim(), git(wt, "diff", "--binary", `${c}^`, c));
+    }
+    // Each check runs on HEAD plus the accepted tests only. No -x, so ignored dependencies stay.
+    git(wt, "checkout", "-qf", "--detach", head);
+    git(wt, "clean", "-fdq");
+    for (const patch of patches.values()) {
+      const r = spawnSync("git", ["apply", "-"], { cwd: wt, input: patch, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`git apply failed in ${wt}:\n${r.stderr.trim()}`);
+    }
 
     mkdirSync(resolve(dir, "tests"), { recursive: true });
     // Earlier passes into DIR left patches that their findings still name.

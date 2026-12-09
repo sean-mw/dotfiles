@@ -9,9 +9,10 @@ import { resolve } from "node:path";
 type Report = { findings: { file: string; line?: number; summary: string; fix: string }[]; design: { summary: string; evidence: string[] }[] };
 // Each finder takes the next report, or throws an Error put there. The prover
 // commits a test for each entry in tests, keyed by finding number, that exits
-// with the given code, and reports its check.
+// with the given code, and reports its check. With name, the test file is
+// named that. With edit, the commit also appends to that file.
 let reports: (Report | Error)[] = [];
-let tests: Record<number, number> = {};
+let tests: Record<number, number | { code: number; name?: string; edit?: string }> = {};
 mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
   query: ({ options }: any) =>
     (async function* () {
@@ -21,9 +22,11 @@ mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
         yield { type: "result", subtype: "success", structured_output: r };
         return;
       }
-      const proofs = Object.entries(tests).map(([id, code]) => {
-        const check = `bun f${id}.cleanup-1.check.js`;
-        writeFileSync(resolve(options.cwd, `f${id}.cleanup-1.check.js`), `process.exit(${code});\n`);
+      const proofs = Object.entries(tests).map(([id, t]) => {
+        const { code, name = `f${id}.cleanup-1.check.js`, edit = "" } = typeof t === "number" ? { code: t } : t;
+        const check = `bun ${name}`;
+        writeFileSync(resolve(options.cwd, name), `process.exit(${code});\n`);
+        if (edit) appendFileSync(resolve(options.cwd, edit), "fix\n");
         sh(`git add -A && git commit -q --no-verify -m '${check}' -m 'Co-Authored-By: t <t@t>'`, options.cwd);
         return { id: Number(id), check };
       });
@@ -86,6 +89,14 @@ const cases: [string, () => Promise<void>][] = [
     const out = await review(dir, "--reviewers", "1");
     assert(out.findings.length === 1 && readFileSync(out.findings[0].test, "utf8").includes("f1.cleanup-1.check.js"));
     assert(out.unproven.map((u) => u.summary).join() === "bug 2");
+  }],
+  ["a patch that changes an existing file or lacks the cleanup marker is unproven", async () => {
+    const dir = setup();
+    reports = [{ findings: [finding(1), finding(2), finding(3)], design: [] }];
+    // 3 edits a marked file, so only the added-files rule catches it.
+    tests = { 1: 1, 2: { code: 1, name: "f2.check.js" }, 3: { code: 1, edit: "f1.cleanup-1.check.js" } };
+    const out = await review(dir, "--reviewers", "1");
+    assert(out.findings.map((f) => f.summary).join() === "bug 1" && out.unproven.map((u) => u.summary).join() === "bug 2,bug 3", JSON.stringify(out));
   }],
   ["a finding whose check passes is dropped", async () => {
     const dir = setup();
