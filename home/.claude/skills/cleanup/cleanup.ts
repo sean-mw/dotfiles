@@ -62,7 +62,7 @@ const git = (...args: string[]) => {
   return r.stdout.trim();
 };
 const tail = (s: string) => s.trimEnd().split("\n").slice(-20).join("\n");
-const suiteOk = (s: State) => {
+const suiteFails = (s: State) => {
   const r = spawnSync("sh", ["-c", s.suite], { encoding: "utf8", maxBuffer: 1 << 30 });
   return r.status === 0 ? null : tail(`${r.stdout}${r.stderr}${r.error?.message ?? ""}`) || `exit ${r.status}`;
 };
@@ -84,7 +84,7 @@ const marked = (s: State) => {
 // Checks the suite on the working tree, then commits it if anything changed.
 const commit = (s: State, message: string) => {
   if (!git("status", "--porcelain")) return;
-  const fails = suiteOk(s);
+  const fails = suiteFails(s);
   if (fails) throw new Rejected(`The suite fails, so nothing was committed:\n${fails}`);
   git("add", "-A");
   git("commit", "-qm", message);
@@ -107,7 +107,8 @@ const show = (s: State) => {
 // One mechanical step. Each step either sets a need or moves the phase on.
 function step(s: State) {
   if (s.phase === "review") {
-    const args = [s.dir, "--tier", s.tier, ...(s.base ? ["--base", s.base] : []), ...(s.setup ? ["--setup", s.setup] : []), ...(s.focus ? ["--focus", s.focus] : []), ...(s.reviewers ? ["--reviewers", s.reviewers] : [])];
+    const opts = { base: s.base, setup: s.setup, focus: s.focus, reviewers: s.reviewers };
+    const args = [s.dir, "--tier", s.tier, ...Object.entries(opts).flatMap(([k, v]) => (v ? [`--${k}`, v] : []))];
     Object.assign(s, { phase: "tickets", tickets: [], triage: [] });
     let r, out;
     // Agents fail now and then, so one retry before the run ends unconverged.
@@ -236,7 +237,7 @@ export async function main(args: string[]): Promise<number> {
         throw new Rejected(`${dir} is inside the repo and not ignored. Use a scratchpad directory.`);
       const skip = values["no-simplify"];
       const s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], dropped: 0, gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
-      const fails = suiteOk(s);
+      const fails = suiteFails(s);
       if (fails) throw new Rejected(`The suite fails, and cleanup expects working code:\n${fails}`);
       save(s);
       return 0;

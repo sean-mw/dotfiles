@@ -47,7 +47,6 @@ if (code === 0) {
 process.exit(code);`);
 
 const F = { file: "a.js", line: 1, summary: "bug", fix: "Fix a.", check: "true", test: resolve(stubs, "1.patch") };
-writeFileSync(F.test, "+++ b/a.cleanup-1.test.js\n");
 let dir = "";
 let flag = "";
 // A clean repo, a suite that fails while \`flag\` exists, and a plan.
