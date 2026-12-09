@@ -251,7 +251,7 @@ export async function main(args: string[]): Promise<number> {
       save(s);
       return 0;
     }
-    if ((cmd !== "next" || rest.length) && (cmd !== "answer" || rest.length !== 1)) throw new Usage();
+    if (!dir || (cmd !== "next" || rest.length) && (cmd !== "answer" || rest.length !== 1)) throw new Usage();
     if (!existsSync(statePath)) throw new Rejected(`${dir} has no run. Use start.`);
     const s: State = JSON.parse(readFileSync(statePath, "utf8"));
     if (cmd === "answer" && s.need) {
