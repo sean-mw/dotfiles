@@ -73,8 +73,7 @@ const child = (env: string, fallback: string, args: string[]) => {
   return { code: r.status ?? 4, out: r.stdout ?? "", err: `${r.stderr ?? ""}${r.error?.message ?? ""}` };
 };
 // One line, to match the commit subject run.ts takes from the title.
-// A sentence ends only before a capital, so "e.g. return" stays whole.
-const first = (text: string) => text.trim().split(/\n|(?<=\.)\s+(?=\p{Lu})/u)[0].trim();
+const first = (text: string) => text.trim().split(/\n|(?<=\.)\s/)[0].trim();
 const where = (f: { file?: string; line?: number }) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ""}` : "design");
 const escalate = (s: State, text: string) => s.escalations.push(text);
 const drop = (s: State, text: string) => (s.dropped++, s.known.push(text));
