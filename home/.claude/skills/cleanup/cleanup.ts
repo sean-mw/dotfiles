@@ -34,9 +34,9 @@ const NEEDS = {
         ids: z.array(z.number().int()).min(1),
         reason: reason.describe("root: the shared cause and the fix that removes it, which becomes the ticket's task. The ticket brings its tests, so name none. drop: why the harm doesn't justify a fix. ticket: why it's worth fixing."),
         scope: z.array(z.string()).optional().describe("The files the fix may edit, if not only the findings' files."),
-      })).describe("Every finding id in exactly one group."),
+      })).describe("Every finding id in exactly one group, and each design id in at most one."),
     }),
-    instructions: `The review proved these findings with failing tests (check runs the test in the patch at test). Decide what is worth fixing. ticket: one finding that needs a fix of its own. root: findings that share a cause become one ticket that fixes the cause and gets all their tests. Prefer root wherever a cause, or a design item shown here, covers several findings. drop: the harm doesn't justify the complexity of a fix, such as a niche edge case that isn't a real concern. ${DROP} ${REOPENED} ${RAISED} Put it in a root with new findings that share its cause. Design items are triaged later. ${OWN}`,
+    instructions: `The review proved these findings with failing tests (check runs the test in the patch at test). Decide what is worth fixing. ticket: one finding that needs a fix of its own. root: findings that share a cause become one ticket that fixes the cause and gets all their tests. Prefer root wherever a cause, or a design item shown here, covers several findings. drop: the harm doesn't justify the complexity of a fix, such as a niche edge case that isn't a real concern. ${DROP} ${REOPENED} ${RAISED} Put it in a root with new findings that share its cause. A design item may join a root or drop group, and the rest are triaged later. ${OWN}`,
   },
   triage: {
     schema: z.object({ items: z.array(z.object({ id: z.number().int(), action: z.enum(["fix", "drop", "escalate"]), reason: reason.describe("For a fix, file:line  what changed. Otherwise why.") })).describe("One per item.") }),
@@ -147,8 +147,14 @@ function step(s: State) {
     if (!out) return gap(s, `review.ts on pass ${s.pass}, twice`, r!), Object.assign(s, { phase: "end" });
     const keep = (xs: any[], kind?: string) => xs.filter((x) => !repeat(s, x)).map((x) => ({ ...(kind && { kind }), ...reopen(s, x) }));
     const [findings, design] = [keep(out.findings), keep(out.design, "design")];
-    if (findings.length) s.need = { kind: "plan", items: [...findings.map((f, id) => ({ id, ...f })), ...design] };
-    s.triage = [...keep(out.unproven, "unproven"), ...design];
+    const unproven = keep(out.unproven, "unproven");
+    if (findings.length) s.need = { kind: "plan", items: [...findings, ...design].map((x, id) => ({ id, ...x })) };
+    s.triage = [...unproven, ...design];
+    // known.md repeats are skipped here, after review.ts logged them, so the log says how many.
+    const logPath = resolve(s.dir, "log.jsonl");
+    const lines = existsSync(logPath) ? readFileSync(logPath, "utf8").trimEnd().split("\n") : [];
+    const skipped = out.findings.length + out.unproven.length + out.design.length - findings.length - unproven.length - design.length;
+    if (lines.length) writeFileSync(logPath, `${[...lines.slice(0, -1), JSON.stringify({ ...JSON.parse(lines.at(-1)!), skipped })].join("\n")}\n`);
   } else if (s.phase === "tickets") {
     const t = s.tickets.find((t) => !t.done);
     if (!t) {
@@ -198,24 +204,29 @@ function apply(s: State, raw: string) {
   const a: any = parsed.data;
   const t = s.tickets.find((t) => !t.done)!;
   if (kind === "plan") {
-    const found = items.filter((x: any) => x.kind !== "design") as any[];
-    const ids = a.groups.flatMap((g: any) => g.ids).sort((x: number, y: number) => x - y);
-    if (ids.join() !== found.map((_, i) => i).join()) throw new Rejected(`Put each id from 0 to ${found.length - 1} in exactly one group.`);
+    const design = (x: any) => x.kind === "design";
+    const ids = a.groups.flatMap((g: any) => g.ids);
+    if (new Set(ids).size !== ids.length || ids.some((id: number) => !items[id]) || items.some((x, id) => !design(x) && !ids.includes(id)))
+      throw new Rejected("Put each finding id in exactly one group, and each design id in at most one.");
     if (a.groups.some((g: any) => g.action === "ticket" && g.ids.length > 1)) throw new Rejected("A ticket group has one id. Use root for several.");
+    if (a.groups.some((g: any) => g.action !== "drop" && g.ids.every((id: number) => design(items[id])))) throw new Rejected("A ticket or root group needs a finding, which brings its test.");
+    const settled = new Set(ids.map((id: number) => items[id] as any).filter(design).map((x) => x.summary));
+    s.triage = s.triage.filter((x) => !(x.kind === "design" && settled.has(x.summary)));
     mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
     a.groups.forEach((g: any, i: number) => {
-      const group = g.ids.map((id: number) => found[id]);
-      if (g.action === "drop") return group.forEach((f: any) => drop(s, where(f), `${f.summary} Dropped: ${g.reason}`));
+      const all = g.ids.map((id: number) => items[id]);
+      if (g.action === "drop") return all.forEach((f: any) => drop(s, where(f), `${f.summary} Dropped: ${g.reason}`));
+      const group = all.filter((x: any) => !design(x));
       const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
       const task = g.action === "root" ? g.reason : group[0].fix;
-      const title = first(task);
+      const title = first(g.action === "root" ? g.reason : group[0].summary);
       // run.ts applies one patch, and the tests add distinct files, so their patches concatenate.
       const test = group.length > 1 ? path.replace(/md$/, "patch") : group[0].test;
       if (group.length > 1) writeFileSync(test, group.map((f: any) => readFileSync(f.test, "utf8")).join(""));
       const check = group.map((f: any) => (group.length > 1 ? `(${f.check})` : f.check)).join(" && ");
       const head = { check, suite: s.suite, scope: g.scope ?? [...new Set(group.map((f: any) => f.file))], test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
       // JSON is valid YAML, so values need no escaping.
-      writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${group.map((f: any) => `${where(f)}: ${f.summary}`).join("\n")}\n\nFix: ${task}\n`);
+      writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${all.map((f: any) => `${where(f)}: ${f.summary}`).join("\n")}\n\nFix: ${task}\n\nThis was written at review, and earlier tickets may have changed the code since. Where a quote here differs from the code, trust the code and the test.\n`);
       s.tickets.push({ path, where: group.map(where).join(", "), title, rejects: 0, revisions: 0 });
     });
   } else if (kind === "simplify") {

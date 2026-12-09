@@ -22,7 +22,9 @@ import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:f
 import { execSync } from "node:child_process";
 const args = process.argv.slice(2);
 const plan = JSON.parse(readFileSync(process.env.PLAN, "utf8"));
-appendFileSync(process.env.PLAN + ".log", JSON.stringify({ name: "${name}", args, ticket: args.at(-1).endsWith(".md") ? readFileSync(args.at(-1), "utf8") : "" }) + "\\n");
+const ticket = args.at(-1).endsWith(".md") ? readFileSync(args.at(-1), "utf8") : "";
+const base = /^base: "(.+)"$/m.exec(ticket)?.[1];
+appendFileSync(process.env.PLAN + ".log", JSON.stringify({ name: "${name}", args, ticket, base: base && execSync("git rev-parse " + base).toString().trim() }) + "\\n");
 ${body}
 `);
   chmodSync(path, 0o755);
@@ -31,6 +33,7 @@ ${body}
 process.env.CLEANUP_REVIEW = stub("review", `const next = plan.review.shift();
 writeFileSync(process.env.PLAN, JSON.stringify(plan));
 if (typeof next === "number") process.exit(next);
+appendFileSync(args[0] + "/log.jsonl", "{}\\n");
 console.log(JSON.stringify(next));`);
 process.env.CLEANUP_RUN = stub("run", `if (args[0] === "--clean") process.exit(execSync("git worktree remove --force " + args[1]) && 0);
 const code = plan.run.shift();
@@ -100,13 +103,13 @@ async function toFold(...args: string[]) {
 
 const cases: [string, () => Promise<void>][] = [
   ["a run reaches done once a pass leaves HEAD unchanged", async () => {
-    setup([{ ...empty, findings: [{ ...F, fix: "Fix a\nacross lines. More." }] }, empty], [0]);
+    setup([{ ...empty, findings: [{ ...F, summary: "Bug a\nacross lines. More." }] }, empty], [0]);
     const fold = await toFold();
     assert(fold.items.join() === "a.cleanup-1.test.js", JSON.stringify(fold));
     sh("git mv a.cleanup-1.test.js a.test.js");
     const done = await answer({}, "done");
     const r = done.items[0];
-    assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a", JSON.stringify(r));
+    assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Bug a", JSON.stringify(r));
     assert(sh("git log --format=%s").split("\n").join() === "Fold the cleanup tests into the suite,fix,init" && !sh("git status --porcelain"));
     assert(sh("git worktree list").split("\n").length === 1, "the ticket worktree is cleaned");
   }],
@@ -160,10 +163,11 @@ const cases: [string, () => Promise<void>][] = [
       return path;
     };
     const findings = [{ ...F, test: patch(1), check: "c1" }, { ...F, file: "b.js", test: patch(2), check: "c2" }, { ...F, line: 3, summary: "niche" }];
-    setup([{ ...empty, findings }], [1]);
+    setup([{ ...empty, findings, design: [{ summary: "d", evidence: ["c.js:1"] }] }], [1]);
     await start();
     await answer({ fixed: [] }, "plan");
-    const groups = [{ action: "root", ids: [1, 0], reason: "One cause. Fix it." }, { action: "drop", ids: [2], reason: "rare" }];
+    // The design item joins the root, so it isn't triaged too.
+    const groups = [{ action: "root", ids: [1, 0, 3], reason: "One cause. Fix it." }, { action: "drop", ids: [2], reason: "rare" }];
     assert((await cli("answer", dir, JSON.stringify({ groups: [groups[0]] }))).code === 1, "an id left out");
     assert((await cli("answer", dir, JSON.stringify({ groups: [{ ...groups[0], action: "ticket" }, groups[1]] }))).code === 1, "a ticket of two");
     await answer({ groups }, "done");
@@ -183,6 +187,17 @@ const cases: [string, () => Promise<void>][] = [
     sh("git mv a.cleanup-1.test.js a.test.js");
     const plan = await answer({}, "plan");
     assert(plan.items.length === 1 && plan.items[0].reopens.dropped === "a.js:1 bug Dropped: rare", JSON.stringify(plan.items));
+    const log = readFileSync(resolve(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).skipped);
+    assert(log.join() === "0,2", "the log counts the skipped repeats");
+  }],
+  ["each ticket runs on HEAD after the tickets accepted before it", async () => {
+    setup([{ ...empty, findings: [F, { ...F, file: "b.js" }] }], [0, 0]);
+    await start();
+    await answer({ fixed: [] }, "plan");
+    await answer({ groups: [{ action: "ticket", ids: [0], reason: "worth it" }, { action: "ticket", ids: [1], reason: "worth it" }] }, "fit");
+    await answer({ action: "accept", reason: "fits" });
+    const [, second] = calls("run").filter((c) => c.ticket);
+    assert(second.base === sh("git rev-parse HEAD") && sh("git log --format=%s").startsWith("fix"), second.base);
   }],
   ["a fit drop ends the ticket without a rerun", async () => {
     setup([{ ...empty, findings: [F] }], [0, 0]);
