@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod@4.6.7";
+import { MARKED } from "./cleanup.ts";
 
 const Finding = z.object({
   file: z.string().describe("Repo-relative path of the file with the defect."),
@@ -96,11 +97,14 @@ export async function main(args: string[]): Promise<number> {
         setup: { type: "string" },
       },
     }));
-  } catch {}
-  const focus = values?.focus as keyof typeof FOCUS;
-  const tier = values?.tier as keyof typeof BAR;
-  const reviewers = Number(values?.reviewers);
-  if (positionals?.length !== 1 || !(focus in FOCUS) || !(tier in BAR) || !Number.isInteger(reviewers) || reviewers < 1) {
+  } catch {
+    console.error(USAGE);
+    return 2;
+  }
+  const focus = values.focus as keyof typeof FOCUS;
+  const tier = values.tier as keyof typeof BAR;
+  const reviewers = Number(values.reviewers);
+  if (positionals.length !== 1 || !(focus in FOCUS) || !(tier in BAR) || !Number.isInteger(reviewers) || reviewers < 1) {
     console.error(USAGE);
     return 2;
   }
@@ -142,9 +146,9 @@ export async function main(args: string[]): Promise<number> {
     // A patch may only add marked test files, so no source edit rides along into a ticket.
     const patches = new Map<string, string>();
     for (const c of git(wt, "rev-list", "--reverse", `${head}..HEAD`).split("\n").filter(Boolean)) {
-      const names = (...filter: string[]) => git(wt, "diff", "--name-only", "-z", "--no-renames", ...filter, `${c}^`, c).split("\0").filter(Boolean);
-      const touched = names();
-      if (touched.join("\0") !== names("--diff-filter=A").join("\0") || !touched.every((f) => /[._-]cleanup[-_]\d/.test(f))) continue;
+      // Alternating status and name, so each status must be A and each name marked.
+      const parts = git(wt, "diff", "--name-status", "-z", "--no-renames", `${c}^`, c).split("\0").filter(Boolean);
+      if (!parts.every((p, i) => (i % 2 ? MARKED.test(p) : p === "A"))) continue;
       patches.set(git(wt, "log", "-1", "--format=%s", c).trim(), git(wt, "diff", "--binary", `${c}^`, c));
     }
     // Each check runs on HEAD plus the accepted tests only. No -x, so ignored dependencies stay.

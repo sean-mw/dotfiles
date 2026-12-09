@@ -13,7 +13,7 @@ const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--p
 const MAX_ESCALATIONS = 5;
 const MAX_REVISIONS = 2;
 // The marker review.ts gives each ticket's test file.
-const MARKED = /[._-]cleanup[-_]\d/;
+export const MARKED = /[._-]cleanup[-_]\d/;
 const FORMAT = "Fixed:\n  [ticket] file:line  what changed\n  [judgment] file:line  what changed\nNeeds you:\n1. file:line  the problem. (a) ..., recommended. (b) ...\nDropped: N. Unlisted escalations: N, in <known.md path>. Passes: N. Suite: <command>.";
 const OWN = "You are the author and own fit and intent. Every change must fit the codebase cleanly, so never add tech debt to make a check pass. Prefer fixing a cause to patching a symptom, and one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
 const reason = z.string().min(1).describe("One line.");
@@ -51,7 +51,7 @@ type State = {
   need: { kind: Kind; items: unknown[] } | null;
   tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[]; wt?: string;
   focus?: string; reviewers?: string;
-  fixed: string[]; escalations: string[]; known: string[]; dropped: number; gaps: string[]; capHit: boolean;
+  fixed: string[]; escalations: string[]; known: string[]; dropped: number; gaps: string[];
 };
 
 class Rejected extends Error {}
@@ -89,8 +89,8 @@ function save(s: State) {
   writeFileSync(`${path}.tmp`, JSON.stringify(s, null, 2));
   renameSync(`${path}.tmp`, path);
   // Every escalation goes in, so the review leaves it out. Only the first few reach the report.
-  const unlisted = s.escalations.slice(MAX_ESCALATIONS).map((e) => `${e} (escalated past the cap of ${MAX_ESCALATIONS})`);
-  writeFileSync(resolve(s.dir, "known.md"), [...s.known, ...s.escalations.slice(0, MAX_ESCALATIONS), ...unlisted].map((l) => `- ${l}\n`).join(""));
+  const escalations = s.escalations.map((e, i) => (i < MAX_ESCALATIONS ? e : `${e} (escalated past the cap of ${MAX_ESCALATIONS})`));
+  writeFileSync(resolve(s.dir, "known.md"), [...s.known, ...escalations].map((l) => `- ${l}\n`).join(""));
 }
 const show = (s: State) => {
   const { kind, items } = s.need!;
@@ -123,8 +123,10 @@ function step(s: State) {
   } else if (s.phase === "tickets") {
     const t = s.tickets.find((t) => !t.done);
     if (!t) {
-      const r = s.wt ? child("CLEANUP_RUN", "../../lib/ticket/run.ts", ["--clean", s.wt]) : { code: 0, err: "" };
-      if (r.code) gap(s, `run.ts --clean ${s.wt}`, r);
+      if (s.wt) {
+        const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", ["--clean", s.wt]);
+        if (r.code) gap(s, `run.ts --clean ${s.wt}`, r);
+      }
       return Object.assign(s, { phase: "triage", wt: undefined });
     }
     const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", s.wt ? ["--worktree", s.wt, t.path] : [t.path]);
@@ -145,8 +147,7 @@ function step(s: State) {
   } else {
     const head = git("rev-parse", "HEAD");
     if (head !== s.head && s.pass < s.cap) return Object.assign(s, { phase: "review", pass: s.pass + 1, head });
-    s.capHit = head !== s.head;
-    const report = { fixed: s.fixed, escalations: s.escalations.slice(0, MAX_ESCALATIONS), dropped: s.dropped, unlisted: Math.max(0, s.escalations.length - MAX_ESCALATIONS), known: resolve(s.dir, "known.md"), passes: s.pass, capHit: s.capHit, gaps: s.gaps, suite: s.suite };
+    const report = { fixed: s.fixed, escalations: s.escalations.slice(0, MAX_ESCALATIONS), dropped: s.dropped, unlisted: Math.max(0, s.escalations.length - MAX_ESCALATIONS), known: resolve(s.dir, "known.md"), passes: s.pass, capHit: head !== s.head, gaps: s.gaps, suite: s.suite };
     s.need = { kind: "done", items: [report] };
   }
 }
@@ -182,9 +183,8 @@ function apply(s: State, raw: string) {
     }
   } else if (kind === "fit" && a.action === "accept") {
     const { sha } = items[0] as { sha: string };
-    // Already applied, say by a run that crashed before saving, counts as done.
-    const applied = spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"]).status === 0;
-    const r = applied ? { status: 0, stderr: "" } : spawnSync("git", ["cherry-pick", "--empty=drop", sha], { encoding: "utf8" });
+    // --empty=drop, so a fix already applied, say by a run that crashed before saving, counts as done.
+    const r = spawnSync("git", ["cherry-pick", "--empty=drop", sha], { encoding: "utf8" });
     if (r.status === 0) s.fixed.push(`[ticket] ${t.where} ${t.title}`);
     else spawnSync("git", ["cherry-pick", "--abort"]), gap(s, `git cherry-pick for ${t.path}`, { code: r.status ?? 4, err: r.stderr });
     t.done = true;
@@ -219,7 +219,7 @@ export async function main(args: string[]): Promise<number> {
       if (`${realpathSync(dir)}/`.startsWith(`${git("rev-parse", "--show-toplevel")}/`) && spawnSync("git", ["check-ignore", "-q", resolve(realpathSync(dir), "state.json")]).status !== 0)
         throw new Rejected(`${dir} is inside the repo and not ignored. Use a scratchpad directory.`);
       const skip = values["no-simplify"];
-      const s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], dropped: 0, gaps: [], capHit: false, need: skip ? null : { kind: "simplify", items: [] } } as State;
+      const s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], dropped: 0, gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
       const fails = suiteOk(s);
       if (fails) throw new Rejected(`The suite fails, and cleanup expects working code:\n${fails}`);
       save(s);

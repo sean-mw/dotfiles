@@ -90,9 +90,12 @@ export async function main(args: string[]): Promise<number> {
     if (!r.ok) throw new Error(`setup failed:\n${r.out}`);
   }
   // No -x, so ignored dependency folders stay warm.
-  const fresh = () => {
-    git(wt, "checkout", "-qf", "--detach", base);
+  const reset = (ref: string) => {
+    git(wt, "checkout", "-qf", "--detach", ref);
     git(wt, "clean", "-fdq");
+  };
+  const fresh = () => {
+    reset(base);
     if (patch) git(wt, "apply", patch);
   };
   // Changes from base, untracked files included. -z, since otherwise core.quotePath quotes non-ASCII names.
@@ -194,8 +197,7 @@ export async function main(args: string[]): Promise<number> {
       git(wt, "add", "-A", "--", ...files);
       git(wt, "commit", "-q", "-m", title);
       sha = git(wt, "rev-parse", "HEAD").trim();
-      git(wt, "checkout", "-qf", "--detach", sha);
-      git(wt, "clean", "-fdq");
+      reset(sha);
       reasons = gate();
     }
     if (!reasons.length) {
