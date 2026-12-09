@@ -84,11 +84,15 @@ export async function main(args: string[]): Promise<number> {
 
   const wt = reuse ? linked(args[1]) : realpathSync(mkdtempSync(resolve(tmpdir(), "ticket-")));
   if (!reuse) git(".", "worktree", "add", "-q", "--detach", wt, base);
-  console.log(`worktree ${wt}`);
+  // Reuse skips setup, so a worktree is only offered for reuse once setup has passed.
   if (!reuse && ticket.setup) {
     const r = sh(ticket.setup, wt);
-    if (!r.ok) throw new Error(`setup failed:\n${r.out}`);
+    if (!r.ok) {
+      git(".", "worktree", "remove", "--force", wt);
+      throw new Error(`setup failed:\n${r.out}`);
+    }
   }
+  console.log(`worktree ${wt}`);
   // No -x, so ignored dependency folders stay warm.
   const reset = (ref: string) => {
     git(wt, "checkout", "-qf", "--detach", ref);
