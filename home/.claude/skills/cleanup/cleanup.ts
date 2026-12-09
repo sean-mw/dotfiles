@@ -242,7 +242,7 @@ export async function main(args: string[]): Promise<number> {
       if (git("status", "--porcelain")) throw new Rejected("The working tree isn't clean. Commit first.");
       mkdirSync(dir, { recursive: true });
       // commit() adds everything, so a run inside the repo would commit its own state.
-      if (`${realpathSync(dir)}/`.startsWith(`${git("rev-parse", "--show-toplevel")}/`) && spawnSync("git", ["check-ignore", "-q", resolve(realpathSync(dir), "state.json")]).status !== 0)
+      if (`${realpathSync(dir)}/`.startsWith(`${git("rev-parse", "--show-toplevel")}/`) && spawnSync("git", ["check-ignore", "-q", `${realpathSync(dir)}/`]).status !== 0)
         throw new Rejected(`${dir} is inside the repo and not ignored. Use a scratchpad directory.`);
       const skip = values["no-simplify"];
       const s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], dropped: 0, gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
