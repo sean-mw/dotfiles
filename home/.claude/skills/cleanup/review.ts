@@ -148,7 +148,7 @@ export async function main(args: string[]): Promise<number> {
     for (const c of git(wt, "rev-list", "--reverse", `${head}..HEAD`).split("\n").filter(Boolean)) {
       // Alternating status and name, so each status must be A and each name marked.
       const parts = git(wt, "diff", "--name-status", "-z", "--no-renames", `${c}^`, c).split("\0").filter(Boolean);
-      if (!parts.every((p, i) => (i % 2 ? MARKED.test(p) : p === "A"))) continue;
+      if (!parts.length || !parts.every((p, i) => (i % 2 ? MARKED.test(p) : p === "A"))) continue;
       patches.set(git(wt, "log", "-1", "--format=%s", c).trim(), git(wt, "diff", "--binary", `${c}^`, c));
     }
     // Each check runs on HEAD plus the accepted tests only. No -x, so ignored dependencies stay.
