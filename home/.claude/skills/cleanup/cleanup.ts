@@ -111,10 +111,9 @@ function step(s: State) {
     if (!out) return gap(s, `review.ts on pass ${s.pass}`, r);
     mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
     out.findings.forEach((f: any, i: number) => {
-      const tests = [...readFileSync(f.test, "utf8").matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
       const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
       const title = f.fix.split("\n")[0];
-      const head = { check: f.check, suite: s.suite, scope: [f.file, ...tests], test: f.test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
+      const head = { check: f.check, suite: s.suite, scope: [f.file], test: f.test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
       // JSON is valid YAML, so values need no escaping.
       writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${where(f)}: ${f.summary}\n\nFix: ${f.fix}\n`);
       s.tickets.push({ path, where: where(f), title, rejects: 0, revisions: 0 });

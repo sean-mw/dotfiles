@@ -120,6 +120,8 @@ export async function main(args: string[]): Promise<number> {
   };
   const gate = () => {
     const tail = (out: string) => out.trimEnd().split("\n").slice(-20);
+    // The test proves the defect, so the commit must keep it as the patch wrote it.
+    if (patch && spawnSync("git", ["apply", "--check", "-R", patch], { cwd: wt }).status !== 0) return ["The test files differ from the test patch."];
     const check = sh(ticket.check, wt);
     if (!check.ok) return ["The check still fails:", ...tail(check.out)];
     const suite = sh(ticket.suite, wt);
