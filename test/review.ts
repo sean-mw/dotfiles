@@ -104,6 +104,13 @@ const cases: [string, () => Promise<void>][] = [
     const out = await review(dir, "--reviewers", "1");
     assert(out.findings.map((f) => f.summary).join() === "bug 1" && out.unproven.map((u) => u.summary).join() === "bug 2,bug 3,bug 4", JSON.stringify(out));
   }],
+  ["a pre-existing finding skips proof and is unproven", async () => {
+    const dir = setup();
+    reports = [{ findings: [{ ...finding(1), preexisting: true }], design: [] }];
+    tests = { 1: 1 };
+    const out = await review(dir, "--reviewers", "1");
+    assert(!out.findings.length && out.unproven.length === 1 && (out.unproven[0] as any).preexisting, JSON.stringify(out));
+  }],
   ["a finding whose check passes is dropped", async () => {
     const dir = setup();
     reports = [{ findings: [finding(1)], design: [] }];

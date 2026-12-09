@@ -85,6 +85,7 @@ async function answer(json: unknown, kind?: string) {
 async function start(...args: string[]) {
   const r = await cli("start", dir, "--suite", `test ! -e ${flag}`, ...args);
   assert(r.code === 0, r.out);
+  return r.need;
 }
 // Starts, answers simplify, and plans the first finding as its own ticket.
 async function ticketed(kind: string, ...args: string[]) {
@@ -172,6 +173,17 @@ const cases: [string, () => Promise<void>][] = [
     sh(`git apply ${head.test}`);    assert(existsSync("t1.cleanup-1.js") && existsSync("t2.cleanup-2.js"), "the ticket's patch adds both tests");
     assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("a.js:3 niche Dropped: rare"));
   }],
+  ["a dropped finding comes back only with new evidence, marked reopened", async () => {
+    const reopened = { ...F, summary: "worse", reopens: { id: "K1", evidence: "loses data" } };
+    setup([{ ...empty, findings: [F, { ...F, file: "b.js" }] }, { ...empty, findings: [F, reopened], design: [{ summary: "d", evidence: ["a.js:1 again"] }] }], [0]);
+    await start();
+    await answer({ fixed: [] }, "plan");
+    await answer({ groups: [{ action: "drop", ids: [0], reason: "rare" }, { action: "ticket", ids: [1], reason: "worth it" }] }, "fit");
+    await answer({ action: "accept", reason: "fits" }, "fold");
+    sh("git mv a.cleanup-1.test.js a.test.js");
+    const plan = await answer({}, "plan");
+    assert(plan.items.length === 1 && plan.items[0].reopens.dropped === "a.js:1 bug Dropped: rare", JSON.stringify(plan.items));
+  }],
   ["a fit drop ends the ticket without a rerun", async () => {
     setup([{ ...empty, findings: [F] }], [0, 0]);
     await ticketed("fit");
@@ -205,8 +217,7 @@ const cases: [string, () => Promise<void>][] = [
   }],
   ["--no-simplify goes straight to review, passing --focus and --reviewers", async () => {
     setup([empty]);
-    await start("--no-simplify", "--focus", "architecture", "--reviewers", "2");
-    assert((await cli("next", dir)).need.kind === "done");
+    assert((await start("--no-simplify", "--focus", "architecture", "--reviewers", "2")).kind === "done", "start prints the first need");
     assert(calls("review")[0].args.join(" ").endsWith("--focus architecture --reviewers 2"), JSON.stringify(calls("review")));
   }],
   ["a run directory inside the repo must be ignored", async () => {

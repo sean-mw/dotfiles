@@ -18,6 +18,9 @@ export const MARKED = /[._-]cleanup[-_]\d/;
 const FORMAT = "Converged: yes, or no and why.\nFixed:\n  [ticket] file:line  what changed\n  [judgment] file:line  what changed\nNeeds you:\n1. file:line  the problem. (a) ..., recommended. (b) ...\nDropped: N. Unlisted escalations: N, in <known.md path>. Passes: N. Suite: <command>.";
 const OWN = "You are the author and own fit and intent. A fix must cost less complexity than the harm it prevents, and fit the codebase cleanly, so never add tech debt or a special case to make a check pass. Fix the root of a problem: prefer one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
 const reason = z.string().min(1).describe("One line.");
+const REOPENED = "An item with reopens was dropped before, for the reason in reopens.dropped, and a reviewer raised it again with new evidence. Judge it on that evidence.";
+// known.md keeps a drop's reason, so it must not lean on ids that mean nothing next pass.
+const DROP = "A drop's reason stands alone: name what it duplicates by its summary, never by its id.";
 const NEEDS = {
   simplify: {
     schema: z.object({ fixed: z.array(z.string()).describe("Each change you kept, as file:line  what changed.") }),
@@ -28,15 +31,15 @@ const NEEDS = {
       groups: z.array(z.object({
         action: z.enum(["ticket", "root", "drop"]),
         ids: z.array(z.number().int()).min(1),
-        reason: reason.describe("root: the shared cause and the fix that removes it, which becomes the ticket's task. drop: why the harm doesn't justify a fix. ticket: why it's worth fixing."),
+        reason: reason.describe("root: the shared cause and the fix that removes it, which becomes the ticket's task. The ticket brings its tests, so name none. drop: why the harm doesn't justify a fix. ticket: why it's worth fixing."),
         scope: z.array(z.string()).optional().describe("The files the fix may edit, if not only the findings' files."),
       })).describe("Every finding id in exactly one group."),
     }),
-    instructions: `The review proved these findings with failing tests (check runs the test in the patch at test). Decide what is worth fixing. ticket: one finding that needs a fix of its own. root: findings that share a cause become one ticket that fixes the cause and gets all their tests. Prefer root wherever a cause, or a design item shown here, covers several findings. drop: the harm doesn't justify the complexity of a fix, such as a niche edge case that isn't a real concern. Design items are triaged later. ${OWN}`,
+    instructions: `The review proved these findings with failing tests (check runs the test in the patch at test). Decide what is worth fixing. ticket: one finding that needs a fix of its own. root: findings that share a cause become one ticket that fixes the cause and gets all their tests. Prefer root wherever a cause, or a design item shown here, covers several findings. drop: the harm doesn't justify the complexity of a fix, such as a niche edge case that isn't a real concern. ${DROP} ${REOPENED} Put it in a root with new findings that share its cause. Design items are triaged later. ${OWN}`,
   },
   triage: {
     schema: z.object({ items: z.array(z.object({ id: z.number().int(), action: z.enum(["fix", "drop", "escalate"]), reason: reason.describe("For a fix, file:line  what changed. Otherwise why.") })).describe("One per item.") }),
-    instructions: `The review couldn't prove these findings with a test, or they are design feedback with evidence. Decide each one, and drop by default. fix: only when the fix is tiny and clearly removes real harm. Fix it in the working tree now, without committing. drop: the rest, including design items a ticket already covers. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. The script checks the suite and commits your fixes. ${OWN}`,
+    instructions: `The review couldn't prove these findings with a test, or they are design feedback with evidence. Decide each one, and drop by default. fix: only when the fix is tiny and clearly removes real harm. Fix it in the working tree now, without committing. drop: the rest, including design items a ticket already covers. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. An item marked preexisting predates the branch: drop it unless the fix is small and in a file the branch already changes. A bigger one is an escalation that suggests a follow-up, never part of this branch. ${DROP} ${REOPENED} The script checks the suite and commits your fixes. ${OWN}`,
   },
   fit: {
     schema: z.object({ action: z.enum(["accept", "retry", "drop"]), reason, scope: z.array(z.string()).optional().describe("On retry, the rerun's scope, if the right fix needs files outside the ticket's.") }),
@@ -63,7 +66,7 @@ type State = {
   need: { kind: Kind; items: unknown[] } | null;
   tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[]; wt?: string;
   focus?: string; reviewers?: string;
-  fixed: string[]; escalations: string[]; known: string[]; dropped: number; gaps: string[];
+  fixed: string[]; escalations: string[]; known: { at: string; text: string }[]; gaps: string[];
 };
 
 class Rejected extends Error {}
@@ -87,7 +90,15 @@ const child = (env: string, fallback: string, args: string[]) => {
 const first = (text: string) => text.trim().split(/\n|(?<=\.)\s/)[0].trim();
 const where = (f: { file?: string; line?: number }) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ""}` : "design");
 const escalate = (s: State, text: string) => s.escalations.push(text);
-const drop = (s: State, text: string) => (s.dropped++, s.known.push(text));
+// at is the dropped item's place, or places joined by ", ", so a repeat of it can be skipped.
+const drop = (s: State, at: string, text: string) => s.known.push({ at, text: `${at} ${text}` });
+// A repeat of a drop comes back only with new evidence. A design item's places are its evidence.
+const repeat = (s: State, x: any) => {
+  const at = new Set(s.known.flatMap((k) => k.at.split(", ")));
+  const places = x.file ? [where(x)] : (x.evidence ?? []).map((e: string) => /^[^\s,]+:\d+/.exec(e)?.[0]);
+  return !x.reopens && places.length && places.every((p: string) => at.has(p));
+};
+const reopen = (s: State, x: any) => (x.reopens ? { ...x, reopens: { ...x.reopens, dropped: s.known[Number(x.reopens.id.slice(1)) - 1]?.text } } : x);
 const gap = (s: State, what: string, r: { code: number; err: string }) => s.gaps.push(`${what} exited ${r.code}: ${tail(r.err)}`);
 // Only marked files that accepted fixes added, so a project file named like one stays put.
 // diff-tree gives repo-root paths, and the run may start in a subdirectory.
@@ -110,7 +121,7 @@ function save(s: State) {
   renameSync(`${path}.tmp`, path);
   // Every escalation goes in, so the review leaves it out. Only the first few reach the report.
   const escalations = s.escalations.map((e, i) => (i < MAX_ESCALATIONS ? e : `${e} (escalated past the cap of ${MAX_ESCALATIONS})`));
-  writeFileSync(resolve(s.dir, "known.md"), [...s.known, ...escalations].map((l) => `- ${l}\n`).join(""));
+  writeFileSync(resolve(s.dir, "known.md"), [...s.known.map((k, i) => `K${i + 1} ${k.text}`), ...escalations].map((l) => `- ${l}\n`).join(""));
 }
 const show = (s: State) => {
   const { kind, items } = s.need!;
@@ -133,8 +144,10 @@ function step(s: State) {
       } catch {}
     }
     if (!out) return gap(s, `review.ts on pass ${s.pass}, twice`, r!), Object.assign(s, { phase: "end" });
-    if (out.findings.length) s.need = { kind: "plan", items: [...out.findings.map((f: any, id: number) => ({ id, ...f })), ...out.design.map((d: any) => ({ kind: "design", ...d }))] };
-    s.triage = [...out.unproven.map((u: any) => ({ kind: "unproven", ...u })), ...out.design.map((d: any) => ({ kind: "design", ...d }))];
+    const keep = (xs: any[], kind?: string) => xs.filter((x) => !repeat(s, x)).map((x) => ({ ...(kind && { kind }), ...reopen(s, x) }));
+    const [findings, design] = [keep(out.findings), keep(out.design, "design")];
+    if (findings.length) s.need = { kind: "plan", items: [...findings.map((f, id) => ({ id, ...f })), ...design] };
+    s.triage = [...keep(out.unproven, "unproven"), ...design];
   } else if (s.phase === "tickets") {
     const t = s.tickets.find((t) => !t.done);
     if (!t) {
@@ -163,7 +176,7 @@ function step(s: State) {
     const head = git("rev-parse", "HEAD");
     if (head !== s.head && s.pass < s.cap) return Object.assign(s, { phase: "review", pass: s.pass + 1, head });
     const capHit = head !== s.head;
-    const report = { converged: !capHit && !s.gaps.length, fixed: s.fixed, escalations: s.escalations.slice(0, MAX_ESCALATIONS), dropped: s.dropped, unlisted: Math.max(0, s.escalations.length - MAX_ESCALATIONS), known: resolve(s.dir, "known.md"), passes: s.pass, capHit, gaps: s.gaps, suite: s.suite };
+    const report = { converged: !capHit && !s.gaps.length, fixed: s.fixed, escalations: s.escalations.slice(0, MAX_ESCALATIONS), dropped: s.known.length, unlisted: Math.max(0, s.escalations.length - MAX_ESCALATIONS), known: resolve(s.dir, "known.md"), passes: s.pass, capHit, gaps: s.gaps, suite: s.suite };
     s.need = { kind: "done", items: [report] };
   }
 }
@@ -191,7 +204,7 @@ function apply(s: State, raw: string) {
     mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
     a.groups.forEach((g: any, i: number) => {
       const group = g.ids.map((id: number) => found[id]);
-      if (g.action === "drop") return group.forEach((f: any) => drop(s, `${where(f)} ${f.summary} Dropped: ${g.reason}`));
+      if (g.action === "drop") return group.forEach((f: any) => drop(s, where(f), `${f.summary} Dropped: ${g.reason}`));
       const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
       const task = g.action === "root" ? g.reason : group[0].fix;
       const title = first(task);
@@ -211,7 +224,7 @@ function apply(s: State, raw: string) {
   } else if (kind === "triage") {
     const ids = a.items.map((x: any) => x.id).sort((x: number, y: number) => x - y);
     if (ids.join() !== items.map((_, i) => i).join()) throw new Rejected(`Answer each id from 0 to ${items.length - 1} exactly once.`);
-    const fixes = a.items.filter((x: any) => x.action === "fix").map((x: any) => first(x.reason));
+    const fixes = a.items.filter((x: any) => x.action === "fix").map((x: any) => first(x.reason.replace(/^\S+:\d+\s+/, "")));
     const dirty = !!git("status", "--porcelain");
     if (dirty && !fixes.length) throw new Rejected("The working tree has changes but no item is fix. Revert them, or mark the items they fix as fix.");
     if (!dirty && fixes.length) throw new Rejected("Some items are fix but the working tree has no changes. Make the fixes first.");
@@ -219,7 +232,7 @@ function apply(s: State, raw: string) {
     for (const { id, action, reason } of a.items) {
       const text = `${where(s.triage[id])} ${s.triage[id].summary}`;
       if (action === "fix") s.fixed.push(`[judgment] ${reason}`);
-      else if (action === "drop") drop(s, `${text} Dropped: ${reason}`);
+      else if (action === "drop") drop(s, where(s.triage[id]), `${s.triage[id].summary} Dropped: ${reason}`);
       else escalate(s, `${text} ${reason}`);
     }
   } else if (kind === "fit" && a.action === "accept") {
@@ -240,7 +253,7 @@ function apply(s: State, raw: string) {
     writeFileSync(t.path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
   } else if (kind === "fit") {
     t.done = true;
-    drop(s, `${t.where} ${t.title} Dropped at fit: ${a.reason}`);
+    drop(s, t.where, `${t.title} Dropped at fit: ${a.reason}`);
   } else if (kind === "stop" && a.action === "revise") {
     t.revisions++;
   } else if (kind === "stop") {
@@ -258,6 +271,7 @@ export async function main(args: string[]): Promise<number> {
   const dir = d && resolve(d);
   const statePath = dir && resolve(dir, "state.json");
   try {
+    let s: State;
     if (cmd === "start" && dir) {
       const { values } = parseArgs({ args: rest, options: { tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, base: { type: "string" }, setup: { type: "string" }, suite: { type: "string" }, focus: { type: "string" }, reviewers: { type: "string" }, "no-simplify": { type: "boolean" } } });
       const cap = Number(values.passes);
@@ -269,19 +283,19 @@ export async function main(args: string[]): Promise<number> {
       if (`${realpathSync(dir)}/`.startsWith(`${git("rev-parse", "--show-toplevel")}/`) && spawnSync("git", ["check-ignore", "-q", `${realpathSync(dir)}/`]).status !== 0)
         throw new Rejected(`${dir} is inside the repo and not ignored. Use a scratchpad directory.`);
       const skip = values["no-simplify"];
-      const s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], dropped: 0, gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
+      s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
       const fails = suiteFails(s);
       if (fails) throw new Rejected(`The suite fails, and cleanup expects working code:\n${fails}`);
       save(s);
-      return 0;
-    }
-    if (!dir || (cmd !== "next" || rest.length) && (cmd !== "answer" || rest.length !== 1)) throw new Usage();
-    if (!existsSync(statePath)) throw new Rejected(`${dir} has no run. Use start.`);
-    const s: State = JSON.parse(readFileSync(statePath, "utf8"));
-    if (cmd === "answer" && s.need) {
-      apply(s, rest[0]);
-      s.need = null;
-      save(s);
+    } else {
+      if (!dir || (cmd !== "next" || rest.length) && (cmd !== "answer" || rest.length !== 1)) throw new Usage();
+      if (!existsSync(statePath)) throw new Rejected(`${dir} has no run. Use start.`);
+      s = JSON.parse(readFileSync(statePath, "utf8"));
+      if (cmd === "answer" && s.need) {
+        apply(s, rest[0]);
+        s.need = null;
+        save(s);
+      }
     }
     // A run that crashed between needs picks up here.
     while (!s.need) step(s), save(s);
