@@ -75,7 +75,11 @@ const escalate = (s: State, text: string) => s.escalations.push(text);
 const drop = (s: State, text: string) => (s.dropped++, s.known.push(text));
 const gap = (s: State, what: string, r: { code: number; err: string }) => s.gaps.push(`${what} exited ${r.code}: ${tail(r.err)}`);
 // Only marked files that accepted fixes added, so a project file named like one stays put.
-const marked = (s: State) => s.tickets.flatMap((t) => t.tests ?? []).filter((f) => existsSync(f));
+// diff-tree gives repo-root paths, and the run may start in a subdirectory.
+const marked = (s: State) => {
+  const root = git("rev-parse", "--show-toplevel");
+  return s.tickets.flatMap((t) => t.tests ?? []).filter((f) => existsSync(resolve(root, f)));
+};
 // Checks the suite on the working tree, then commits it if anything changed.
 const commit = (s: State) => {
   if (!git("status", "--porcelain")) return;
