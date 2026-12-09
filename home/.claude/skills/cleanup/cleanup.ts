@@ -63,7 +63,8 @@ const git = (...args: string[]) => {
 };
 const tail = (s: string) => s.trimEnd().split("\n").slice(-20).join("\n");
 const suiteFails = (s: State) => {
-  const r = spawnSync("sh", ["-c", s.suite], { encoding: "utf8", maxBuffer: 1 << 30 });
+  // At the root, like run.ts and review.ts, so a run started in a subdirectory checks the same suite.
+  const r = spawnSync("sh", ["-c", s.suite], { cwd: git("rev-parse", "--show-toplevel"), encoding: "utf8", maxBuffer: 1 << 30 });
   return r.status === 0 ? null : tail(`${r.stdout}${r.stderr}${r.error?.message ?? ""}`) || `exit ${r.status}`;
 };
 const child = (env: string, fallback: string, args: string[]) => {
