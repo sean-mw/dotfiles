@@ -24,7 +24,7 @@ const Finding = z.object({
   line: z.number().int().optional().describe("1-based, in the current file. Omit if no line fits."),
   summary: z.string().describe("In two or three sentences: the defect, its root cause, and a concrete input or state that shows it."),
   fix: z.string().describe("The change to the code that removes the root cause, in a sentence or two. Prose, not code. Name no test, since one is written for it separately."),
-  preexisting: z.boolean().optional().describe("True if the defect predates the diff."),
+  preexisting: z.boolean().optional().describe("True if the defect predates the branch."),
   reopens: Reopens,
 });
 const Design = z.object({
@@ -37,6 +37,7 @@ const Report = z.object({
   design: z.array(Design).describe("Design feedback. Empty if you have none."),
 });
 const Proofs = z.object({
+  same: z.array(z.array(z.number().int()).min(2)).describe("Each group of items that make the same point about the same code, by number. Empty if none."),
   proofs: z
     .array(
       z.object({
@@ -48,6 +49,7 @@ const Proofs = z.object({
   unproven: z.array(z.object({ id: z.number().int(), reason: z.string().describe("A few words.") })).describe("One per finding you didn't prove, with why."),
 });
 type Finding = z.infer<typeof Finding>;
+type Item = Finding | z.infer<typeof Design>;
 
 const FOCUS = {
   implementation: "Look for bugs in the code.",
@@ -118,18 +120,17 @@ export async function main(args: string[]): Promise<number> {
   const dir = resolve(positionals[0]);
   const known = existsSync(resolve(dir, "known.md")) ? readFileSync(resolve(dir, "known.md"), "utf8").trim() : "";
   const head = git(".", "rev-parse", "HEAD").trim();
-  let ref = values.base;
-  if (!ref) {
-    const branch = ["origin/HEAD", "main", "master"].find((r) => spawnSync("git", ["rev-parse", "-q", "--verify", `${r}^{commit}`]).status === 0);
-    if (!branch) throw new Error("No default branch found. Pass --base.");
-    ref = git(".", "merge-base", "HEAD", branch).trim();
-  }
+  const branch = ["origin/HEAD", "main", "master"].find((r) => spawnSync("git", ["rev-parse", "-q", "--verify", `${r}^{commit}`]).status === 0);
+  // Where the branch starts, so a bug from an earlier commit of it isn't pre-existing when --base reviews only part of it.
+  const origin = branch && git(".", "merge-base", "HEAD", branch).trim();
+  const ref = values.base ?? origin;
+  if (!ref) throw new Error("No default branch found. Pass --base.");
   const base = git(".", "rev-parse", "--verify", `${ref}^{commit}`).trim();
 
   const wt = realpathSync(mkdtempSync(resolve(tmpdir(), "review-")));
   git(".", "worktree", "add", "-q", "--detach", wt, head);
   try {
-    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. ${FOCUS[focus]} Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates the diff, marked preexisting.${known ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${known}` : ""}`;
+    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. ${FOCUS[focus]} Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates ${origin || base}, where the branch starts, marked preexisting.${known ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${known}` : ""}`;
     const settled = await Promise.allSettled(
       Array.from({ length: reviewers }, () => ask(Report, finder, wt, { disallowedTools: ["Edit", "Write", "NotebookEdit"] })),
     );
@@ -137,21 +138,17 @@ export async function main(args: string[]): Promise<number> {
     const errors = settled.flatMap((s) => (s.status === "rejected" ? [s.reason] : []));
     if (!reports.length) throw errors[0];
     for (const e of errors) console.error(`A finder failed, so the review continues without it: ${e instanceof Error ? e.message : e}`);
-    // Finders often report the same defect, so one per place.
-    const merged = new Map<string, Finding>();
-    for (const f of reports.flatMap((r) => r.findings)) {
-      const key = `${f.file}:${f.line ?? f.summary}`;
-      if (!merged.has(key)) merged.set(key, f);
-    }
+    // Findings first, so a group that holds one is kept as a finding.
+    const all: Item[] = [...reports.flatMap((r) => r.findings), ...reports.flatMap((r) => r.design)];
     // Pre-existing defects aren't the branch's to fix, so they skip proof and go to triage.
-    const candidates = [...merged.values()].filter((f) => !f.preexisting);
-    const unproven: (Partial<Finding> & { summary: string; reason?: string })[] = [...merged.values()].filter((f) => f.preexisting);
-    const prover = `A review of the diff from ${base} to HEAD reported these findings:\n${candidates.map((f, i) => `${i + 1}. ${f.file}${f.line ? `:${f.line}` : ""}: ${f.summary}`).join("\n")}\n\nFor each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number, and why you left each other one unproven.`;
-    if (candidates.length && values.setup) {
+    const proves = (x: Item) => "file" in x && !x.preexisting;
+    const list = all.map((x, i) => `${i + 1}. ${"file" in x ? `${x.file}${x.line ? `:${x.line}` : ""}${x.preexisting ? " (predates the branch)" : ""}` : "Design"}: ${x.summary}`).join("\n");
+    const prover = `A review of the diff from ${base} to HEAD reported these items:\n${list}\n\nReviewers often make one point in different words. Report under same each group of items that make the same point about the same code, even in other words. Prove only the first item of a group, and no design item or one that predates the branch. For each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number, and why you left each other finding unproven.`;
+    if (all.some(proves) && values.setup) {
       const r = spawnSync("sh", ["-c", values.setup], { cwd: wt, encoding: "utf8", maxBuffer: 1 << 30, timeout: 10 * 60 * 1000 });
       if (r.status !== 0) throw new Error(`setup failed:\n${r.stdout}${r.stderr}`);
     }
-    const { proofs, unproven: skipped } = candidates.length ? await ask(Proofs, prover, wt) : { proofs: [], unproven: [] };
+    const { proofs, unproven: skipped, same } = all.length > 1 || all.some(proves) ? await ask(Proofs, prover, wt) : { proofs: [], unproven: [], same: [] };
     // A patch may only add marked test files, so no source edit rides along into a ticket.
     const patches = new Map<string, string>();
     for (const c of git(wt, "rev-list", "--reverse", `${head}..HEAD`).split("\n").filter(Boolean)) {
@@ -171,11 +168,24 @@ export async function main(args: string[]): Promise<number> {
     mkdirSync(resolve(dir, "tests"), { recursive: true });
     // Earlier passes into DIR left patches that their findings still name.
     let n = Math.max(0, ...readdirSync(resolve(dir, "tests")).map((p) => Number(/^(\d+)\.patch$/.exec(p)?.[1] ?? 0)));
-    const findings: (Finding & { check: string; test: string })[] = [];
-    candidates.forEach((f, i) => {
-      const check = proofs.find((p) => p.id === i + 1)?.check;
+    // Each item points to the first of its group, which carries how many reviewers raised it.
+    const first = all.map((_, i) => i);
+    for (const g of same) {
+      const ids = g.map((id) => id - 1).filter((i) => all[i]);
+      for (const i of ids) first[i] = Math.min(...ids);
+    }
+    type Out = Item & { raised: number };
+    const findings: (Out & { check: string; test: string })[] = [];
+    const unproven: (Out & { reason?: string })[] = [];
+    const design: Out[] = [];
+    all.forEach((x, i) => {
+      if (first[i] !== i) return;
+      const f = { ...x, raised: first.filter((j) => j === i).length };
+      if (!("file" in x)) return (x.evidence.length ? design : unproven).push(f);
+      if (!proves(x)) return unproven.push(f);
+      const check = proofs.find((p) => first[p.id - 1] === i)?.check;
       const patch = check && patches.get(check);
-      if (!check || !patch) return unproven.push({ ...f, reason: skipped.find((u) => u.id === i + 1)?.reason });
+      if (!check || !patch) return unproven.push({ ...f, reason: skipped.find((u) => first[u.id - 1] === i)?.reason });
       // A timeout counts as not disproved.
       if (spawnSync("sh", ["-c", check], { cwd: wt, stdio: "ignore", timeout: 10 * 60 * 1000 }).status === 0)
         return console.error(`Disproved, its check passes: ${f.summary}`);
@@ -183,13 +193,11 @@ export async function main(args: string[]): Promise<number> {
       writeFileSync(test, patch);
       findings.push({ ...f, check, test });
     });
-    const design: z.infer<typeof Design>[] = [];
-    for (const d of reports.flatMap((r) => r.design)) d.evidence.length ? design.push(d) : unproven.push(d);
 
     const stats = {
       reviewers: reports.map((r) => r.findings.length + r.design.length),
       failed: errors.length,
-      merged: candidates.length,
+      merged: first.filter((f, i) => f === i).length,
       proven: findings.length,
       unproven: unproven.length,
       design: design.length,

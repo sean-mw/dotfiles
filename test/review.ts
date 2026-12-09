@@ -11,10 +11,11 @@ type Report = { findings: { file: string; line?: number; summary: string; fix: s
 // commits a test for each entry in tests, keyed by finding number, that exits
 // with the given code, and reports its check. With name, the test file is
 // named that. With edit, the commit also appends to that file. With empty, it
-// commits no file. It reports skipped as unproven. With tests null, the prover
+// commits no file. It reports skipped as unproven and same as is. With tests null, the prover
 // returns no structured output.
 let reports: (Report | Error)[] = [];
 let skipped: { id: number; reason: string }[] = [];
+let same: number[][] = [];
 let tests: Record<number, number | { code: number; name?: string; edit?: string; empty?: true }> | null = {};
 mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
   query: ({ options }: any) =>
@@ -34,7 +35,7 @@ mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
         sh(`git add -A && git commit -q --no-verify --allow-empty -m '${check}' -m 'Co-Authored-By: t <t@t>'`, options.cwd);
         return { id: Number(id), check };
       });
-      yield { type: "result", subtype: "success", structured_output: { proofs, unproven: skipped } };
+      yield { type: "result", subtype: "success", structured_output: { proofs, unproven: skipped, same } };
     })(),
 }));
 const { main } = await import("../home/.claude/skills/cleanup/review.ts");
@@ -59,6 +60,7 @@ function setup() {
   reports = [];
   tests = {};
   skipped = [];
+  same = [];
   before = checkout();
   return mkdtempSync(resolve(tmpdir(), "review-dir-"));
 }
@@ -73,19 +75,24 @@ async function review(dir: string, ...args: string[]) {
   }
   return JSON.parse(out) as {
     findings: { summary: string; test: string }[];
-    unproven: { summary: string; reason?: string }[];
-    design: { summary: string }[];
+    unproven: { summary: string; reason?: string; raised: number }[];
+    design: { summary: string; raised: number }[];
     stats: { reviewers: number[]; merged: number; failed: number };
   };
 }
 
 const cases: [string, () => Promise<void>][] = [
-  ["findings from all finders are merged and deduped by place", async () => {
+  ["items that make the same point arrive once, with how many reviewers raised them", async () => {
     const dir = setup();
-    reports = [{ findings: [finding(1), finding(2)], design: [] }, { findings: [finding(1, "bug 1 again")], design: [] }];
+    reports = [
+      { findings: [finding(1), finding(2)], design: [{ summary: "split it", evidence: ["a.js:1"] }] },
+      { findings: [finding(1, "bug 1 again")], design: [{ summary: "split it, reworded", evidence: ["a.js:2"] }] },
+    ];
+    // Findings are numbered first: bug 1, bug 2, bug 1 again, then the two design notes.
+    same = [[1, 3], [4, 5]];
     const out = await review(dir, "--reviewers", "2");
-    assert(out.unproven.map((u) => u.summary).join() === "bug 1,bug 2", JSON.stringify(out.unproven));
-    assert(out.stats.reviewers.join() === "2,1" && out.stats.merged === 2, JSON.stringify(out.stats));
+    assert(out.unproven.map((u) => `${u.summary}/${u.raised}`).join() === "bug 1/2,bug 2/1", JSON.stringify(out.unproven));
+    assert(out.design.map((d) => `${d.summary}/${d.raised}`).join() === "split it/2" && out.stats.merged === 3, JSON.stringify(out));
   }],
   ["a proven finding gets its patch, and an unprovable one is unproven with the prover's reason", async () => {
     const dir = setup();
