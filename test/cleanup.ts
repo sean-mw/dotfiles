@@ -2,7 +2,7 @@
 // and run.ts that play canned outcomes from a plan file. Run with
 // `bun test/cleanup.ts`.
 import { execSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -104,6 +104,14 @@ const cases: [string, () => Promise<void>][] = [
     assert(r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a.", JSON.stringify(r));
     assert(sh("git log --format=%s").split("\n").join() === "Review cleanup,fix,init" && !sh("git status --porcelain"));
     assert(sh("git worktree list").split("\n").length === 1, "the ticket worktree is cleaned");
+  }],
+  ["fold offers only the tickets' tests, even run from a subdirectory", async () => {
+    setup([{ ...empty, findings: [F] }], [0]);
+    mkdirSync("migrations");
+    writeFileSync("migrations/0003_cleanup_1.py", "pass\n");
+    sh("git add -A && git commit -q --amend --no-edit");
+    process.chdir("migrations");
+    assert((await toFold()).items.join() === "a.cleanup-1.test.js");
   }],
   ["next repeats the pending need without rerunning anything", async () => {
     setup([{ ...empty, findings: [F] }], [0]);

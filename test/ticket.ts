@@ -2,7 +2,7 @@
 // `bun test/ticket.ts`. Not `bun test`, which won't install pinned imports.
 import { mock } from "bun:test";
 import { execSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -68,6 +68,8 @@ async function run(...args: string[]) {
   try {
     const code = await main(args);
     return { code, out, wt: out.match(/^worktree (.+)$/m)?.[1] ?? "" };
+  } catch (e) {
+    throw Object.assign(e as Error, { out });
   } finally {
     console.log = log;
   }
@@ -75,8 +77,10 @@ async function run(...args: string[]) {
 const throws = (p: Promise<unknown>) => p.then(() => false, () => true);
 
 const tests: [string, () => Promise<void>][] = [
-  ["a pass commits only the scope and test paths, on base", async () => {
+  ["a pass commits only the scope and test paths, on base, past the project's hooks", async () => {
     setup();
+    writeFileSync(".git/hooks/commit-msg", "#!/bin/sh\nexit 1\n");
+    chmodSync(".git/hooks/commit-msg", 0o755);
     act = ({ cwd }) => {
       fix(cwd);
       writeFileSync(`${cwd}/other.js`, "from an allowed command\n");
@@ -104,6 +108,12 @@ const tests: [string, () => Promise<void>][] = [
       fix(cwd);
       writeFileSync(`${cwd}/snapshot.txt`, "new\n");
     };
+    assert((await run(ticket)).code === 1 && runs().join() === "rejected,rejected,rejected", runs().join());
+  }],
+  ["an attempt that edits its test is rejected, even with the test in scope", async () => {
+    setup();
+    edit(/^scope: .*$/m, "scope: [lib.js, median.check.js]");
+    act = ({ cwd }) => writeFileSync(`${cwd}/median.check.js`, "\n");
     assert((await run(ticket)).code === 1 && runs().join() === "rejected,rejected,rejected", runs().join());
   }],
   ["an agent that runs out of time is a failed attempt", async () => {
@@ -160,6 +170,12 @@ const tests: [string, () => Promise<void>][] = [
     assert((await run("--worktree", wt, ticket)).wt === wt);
     assert(seen === "true,false,false", seen);
     assert(readFileSync(resolve(ticket, "../setup.log"), "utf8") === "x\n", "setup ran once");
+  }],
+  ["a failed setup removes its worktree and offers none for reuse", async () => {
+    setup();
+    edit(/^setup: .*$/m, "setup: exit 1");
+    const { out } = await run(ticket).catch((e) => e);
+    assert(!out.includes("worktree") && calls === 0 && sh("git worktree list").split("\n").length === 1, out);
   }],
   ["--worktree refuses the caller's own checkout", async () => {
     setup();
