@@ -49,7 +49,7 @@ const FOCUS = {
 };
 const BAR = {
   normal:
-    "Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Never fabricate a state that real use can't produce, such as a faked crash mid-run, a planted lock file or impossible input.",
+    "Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Every state a test sets up, including what a mock or stand-in does, must be one real use produces. So no faked crash mid-run, planted lock file, impossible input, or dependency that fails once and then passes. When in doubt, write no test and leave the finding unproven.",
   high: "Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
 };
 const USAGE = "usage: review.ts DIR [--base REF] [--focus implementation|architecture] [--tier normal|high] [--reviewers N] [--setup CMD]";
@@ -77,6 +77,7 @@ async function ask<T extends z.ZodType>(schema: T, prompt: string, cwd: string, 
   })) {
     if (m.type === "result") {
       if (m.subtype !== "success") throw new Error(`An agent failed: ${m.subtype}`);
+      if (m.structured_output === undefined) throw new Error("An agent succeeded without structured output.");
       return schema.parse(m.structured_output);
     }
   }

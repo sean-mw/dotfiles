@@ -101,8 +101,8 @@ const cases: [string, () => Promise<void>][] = [
     sh("git mv a.cleanup-1.test.js a.test.js");
     const done = await answer({}, "done");
     const r = done.items[0];
-    assert(r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a.", JSON.stringify(r));
-    assert(sh("git log --format=%s").split("\n").join() === "Review cleanup,fix,init" && !sh("git status --porcelain"));
+    assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Fix a.", JSON.stringify(r));
+    assert(sh("git log --format=%s").split("\n").join() === "Fold the cleanup tests into the suite,fix,init" && !sh("git status --porcelain"));
     assert(sh("git worktree list").split("\n").length === 1, "the ticket worktree is cleaned");
   }],
   ["fold offers only the tickets' tests, even run from a subdirectory", async () => {
@@ -132,8 +132,9 @@ const cases: [string, () => Promise<void>][] = [
     setup([{ ...empty, findings: [F] }], [0, 0]);
     await start();
     await answer({ fixed: [] }, "fit");
-    await answer({ action: "reject", reason: "wrong layer" }, "fit");
-    assert(calls("run").filter((c) => c.ticket).at(-1).ticket.includes("rejected for fit: wrong layer"));
+    await answer({ action: "reject", reason: "wrong layer", scope: ["a.js", "b.js"] }, "fit");
+    const { ticket } = calls("run").filter((c) => c.ticket).at(-1);
+    assert(ticket.includes("rejected for fit: wrong layer") && ticket.includes('scope: ["a.js","b.js"]'), ticket);
     const r = (await answer({ action: "reject", reason: "still wrong" }, "done")).items[0];
     assert(r.dropped === 1 && !r.fixed.length && sh("git log --format=%s") === "init", JSON.stringify(r));
     assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("still wrong"));
@@ -154,7 +155,7 @@ const cases: [string, () => Promise<void>][] = [
     await toFold("--passes", "1");
     sh("git mv a.cleanup-1.test.js a.test.js");
     const r = (await answer({}, "done")).items[0];
-    assert(r.capHit && r.passes === 1 && calls("review").length === 1, JSON.stringify(r));
+    assert(r.capHit && !r.converged && r.passes === 1 && calls("review").length === 1, JSON.stringify(r));
   }],
   ["a third stop after two revisions escalates with its proposal", async () => {
     setup([{ ...empty, findings: [F] }], [3, 3, 3]);
@@ -203,10 +204,16 @@ const cases: [string, () => Promise<void>][] = [
     await start();
     const r = (await answer({ fixed: [] }, "done")).items[0];
     assert(r.gaps.length === 1 && r.gaps[0].startsWith("run.ts") && r.gaps[0].includes("exited 4"), JSON.stringify(r));
-    setup([1]);
+  }],
+  ["a review is retried once, and failing twice ends the run unconverged", async () => {
+    setup([1, empty]);
     await start();
-    const g = (await answer({ fixed: [] }, "done")).items[0].gaps;
-    assert(g.length === 1 && g[0].startsWith("review.ts"), JSON.stringify(g));
+    const ok = (await answer({ fixed: [] }, "done")).items[0];
+    assert(ok.converged && !ok.gaps.length && calls("review").length === 2, JSON.stringify(ok));
+    setup([1, 1]);
+    await start();
+    const r = (await answer({ fixed: [] }, "done")).items[0];
+    assert(!r.converged && r.gaps.length === 1 && r.gaps[0].startsWith("review.ts") && calls("review").length === 2, JSON.stringify(r));
   }],
 ];
 
