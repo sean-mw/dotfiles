@@ -1,156 +1,142 @@
-// Tests for home/.claude/skills/cleanup/review.ts, with a stand-in reviewer.
-// Run with `bun test/review.ts`.
+// Tests for home/.claude/skills/cleanup/review.ts, with stand-in agents. Run
+// with `bun test/review.ts`.
 import { mock } from "bun:test";
-import { execSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-const sh = (cmd: string) => execSync(cmd, { encoding: "utf8" }).trim();
-// Like the reviewer: one commit per test, its check as the subject, here with
-// a trailer, and a finding for each. With lock set, it then dies holding the
-// index lock as a killed reviewer can. With hang set, it touches that file and
-// runs until aborted.
-let checks: string[] = [];
-let lock = false;
-let hang = "";
+type Report = { findings: { file: string; line?: number; summary: string; fix: string }[]; design: { summary: string; evidence: string[] }[] };
+// Each finder takes the next report, or throws an Error put there. The prover
+// commits a test for each entry in tests, keyed by finding number, that exits
+// with the given code, and reports its check.
+let reports: (Report | Error)[] = [];
+let tests: Record<number, number> = {};
 mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
   query: ({ options }: any) =>
     (async function* () {
-      for (const check of checks) {
-        writeFileSync(check.split(" ")[1], "process.exit(1);\n");
-        sh(`git add -A && git commit -q --no-verify -m '${check}' -m 'Co-Authored-By: t <t@t>'`);
+      if (!options.outputFormat.schema.properties.proofs) {
+        const r = reports.shift()!;
+        if (r instanceof Error) throw r;
+        yield { type: "result", subtype: "success", structured_output: r };
+        return;
       }
-      if (lock) writeFileSync(".git/index.lock", "");
-      if (hang) {
-        writeFileSync(hang, "");
-        setInterval(() => {}, 1000);
-        await new Promise((_, reject) => options.abortController.signal.addEventListener("abort", () => reject(new Error("aborted"))));
-      }
-      yield { type: "result", subtype: "success", structured_output: { findings: checks.map((check) => ({ file: "a.js", summary: check, fix: "f", check })) } };
+      const proofs = Object.entries(tests).map(([id, code]) => {
+        const check = `bun f${id}.cleanup-1.check.js`;
+        writeFileSync(resolve(options.cwd, `f${id}.cleanup-1.check.js`), `process.exit(${code});\n`);
+        sh(`git add -A && git commit -q --no-verify -m '${check}' -m 'Co-Authored-By: t <t@t>'`, options.cwd);
+        return { id: Number(id), check };
+      });
+      yield { type: "result", subtype: "success", structured_output: { proofs } };
     })(),
 }));
 const { main } = await import("../home/.claude/skills/cleanup/review.ts");
 
-// A repo with one commit. Returns the directory for review.ts's output.
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" });
+const sh = (cmd: string, cwd = ".") => execSync(cmd, { cwd, encoding: "utf8" }).trim();
+const finding = (line: number, summary = `bug ${line}`) => ({ file: "a.js", line, summary, fix: "f" });
+// Everything about the caller's checkout that review.ts must leave alone.
+const checkout = () => sh("git rev-parse HEAD && git ls-files -s && git status --porcelain --untracked-files=all && git diff && git worktree list");
+let before = "";
+
+// A repo whose checkout has staged, unstaged and untracked changes. Returns
+// the directory for review.ts's output.
 function setup() {
   process.chdir(mkdtempSync(resolve(tmpdir(), "review-repo-")));
   writeFileSync("a.js", "1\n");
-  sh("git init -q && git config user.name t && git config user.email t@t && git add -A && git commit -qm init");
-  checks = [];
-  lock = false;
+  sh("git init -q -b main && git add -A && git commit -qm init");
+  writeFileSync("a.js", "1\n2\n");
+  sh("git add a.js");
+  appendFileSync("a.js", "3\n");
+  writeFileSync("new.js", "x\n");
+  reports = [];
+  tests = {};
+  before = checkout();
   return mkdtempSync(resolve(tmpdir(), "review-dir-"));
 }
-async function review(dir: string) {
+async function review(dir: string, ...args: string[]) {
   let out = "";
   const log = console.log;
   console.log = (...a: unknown[]) => void (out += a.join(" "));
   try {
-    assert((await main([dir])) === 0);
+    assert((await main([dir, ...args])) === 0);
   } finally {
     console.log = log;
   }
-  return JSON.parse(out).findings as { check: string; test?: string }[];
+  return JSON.parse(out) as {
+    findings: { summary: string; test: string }[];
+    unproven: { summary: string }[];
+    design: { summary: string }[];
+    stats: { reviewers: number[]; merged: number };
+  };
 }
 
-const tests: [string, () => Promise<void>][] = [
-  ["a finding keeps its test when the commit has a trailer", async () => {
+const cases: [string, () => Promise<void>][] = [
+  ["findings from all finders are merged and deduped by place", async () => {
     const dir = setup();
-    checks = ["bun one.cleanup-1.check.js"];
-    const [f] = await review(dir);
-    assert(f.test && readFileSync(f.test, "utf8").includes("one.cleanup-1.check.js"));
+    reports = [{ findings: [finding(1), finding(2)], design: [] }, { findings: [finding(1, "bug 1 again")], design: [] }];
+    const out = await review(dir, "--reviewers", "2");
+    assert(out.unproven.map((u) => u.summary).join() === "bug 1,bug 2", JSON.stringify(out.unproven));
+    assert(out.stats.reviewers.join() === "2,1" && out.stats.merged === 2, JSON.stringify(out.stats));
+  }],
+  ["a proven finding gets its patch, and an unprovable one is unproven", async () => {
+    const dir = setup();
+    reports = [{ findings: [finding(1), finding(2)], design: [] }];
+    tests = { 1: 1 };
+    const out = await review(dir, "--reviewers", "1");
+    assert(out.findings.length === 1 && readFileSync(out.findings[0].test, "utf8").includes("f1.cleanup-1.check.js"));
+    assert(out.unproven.map((u) => u.summary).join() === "bug 2");
+  }],
+  ["a finding whose check passes is dropped", async () => {
+    const dir = setup();
+    reports = [{ findings: [finding(1)], design: [] }];
+    tests = { 1: 0 };
+    const out = await review(dir, "--reviewers", "1");
+    assert(!out.findings.length && !out.unproven.length, JSON.stringify(out));
+  }],
+  ["design feedback without evidence is unproven", async () => {
+    const dir = setup();
+    reports = [{ findings: [], design: [{ summary: "shown", evidence: ["a.js:1"] }, { summary: "opinion", evidence: [] }] }];
+    const out = await review(dir, "--reviewers", "1");
+    assert(out.design.map((d) => d.summary).join() === "shown" && out.unproven.map((u) => u.summary).join() === "opinion");
+  }],
+  ["each pass appends its stats to log.jsonl", async () => {
+    const dir = setup();
+    reports = [{ findings: [finding(1)], design: [] }, { findings: [], design: [] }];
+    tests = { 1: 1 };
+    await review(dir, "--reviewers", "1");
+    await review(dir, "--reviewers", "1");
+    const log = readFileSync(resolve(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert(log.map((l) => `${l.reviewers}/${l.proven}`).join() === "1/1,0/0", JSON.stringify(log));
   }],
   ["a second pass keeps the first pass's patches", async () => {
     const dir = setup();
-    checks = ["bun one.cleanup-1.check.js"];
-    const [first] = await review(dir);
-    checks = ["bun two.cleanup-1.check.js"];
-    await review(dir);
-    assert(readFileSync(first.test!, "utf8").includes("one.cleanup-1.check.js"));
+    reports = [{ findings: [finding(1)], design: [] }, { findings: [finding(2)], design: [] }];
+    tests = { 1: 1 };
+    const [first] = (await review(dir, "--reviewers", "1")).findings;
+    const [second] = (await review(dir, "--reviewers", "1")).findings;
+    assert(first.test !== second.test && readFileSync(first.test, "utf8").includes("f1.cleanup-1.check.js"));
   }],
-  ["HEAD, partial staging and untracked files are left as they were", async () => {
+  ["the worktree is removed when a finder throws", async () => {
     const dir = setup();
-    const head = sh("git rev-parse HEAD");
-    writeFileSync("a.js", "1\n2\n");
-    sh("git add a.js");
-    writeFileSync("a.js", "1\n2\n3\n");
-    writeFileSync("new.js", "x\n");
-    const before = sh("git status --porcelain");
-    checks = ["bun one.cleanup-1.check.js"];
-    await review(dir);
-    assert(sh("git status --porcelain") === before && sh("git rev-parse HEAD") === head);
-  }],
-  ["a failed git add leaves unstaged edits", async () => {
-    const dir = setup();
-    writeFileSync("a.js", "1\nunstaged\n");
-    writeFileSync("unreadable", "x\n");
-    chmodSync("unreadable", 0); // makes git add -A fail
-    assert(await main([dir]).then(() => false, () => true), "it throws");
-    assert(readFileSync("a.js", "utf8").includes("unstaged"));
-  }],
-  ["a restore that fails is reported, not passed off as a clean review", async () => {
-    const dir = setup();
-    const before = sh("git rev-parse HEAD && git status --porcelain");
-    checks = ["bun one.cleanup-1.check.js"];
-    lock = true;
-    const log = console.log;
-    console.log = () => {};
-    const ok = await main([dir]).then((c) => c === 0, () => false).finally(() => (console.log = log));
-    sh("rm -f .git/index.lock");
-    const after = sh("git rev-parse HEAD && git status --porcelain");
-    assert(!ok || after === before, `main returned 0 but left:\n${after}`);
-  }],
-  ["a failed commit-tree leaves partial staging and untracked files", async () => {
-    const dir = setup();
-    const env = { ...process.env };
-    // No identity anywhere, so commit-tree fails.
-    sh("git config --unset user.name && git config --unset user.email && git config user.useConfigOnly true");
-    Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
-    try {
-      writeFileSync("a.js", "1\n2\n");
-      sh("git add a.js");
-      writeFileSync("a.js", "1\n2\n3\n");
-      writeFileSync("new.js", "x\n");
-      const before = sh("git status --porcelain");
-      assert(await main([dir]).then(() => false, () => true), "it throws");
-      const after = sh("git status --porcelain");
-      assert(after === before, `before:\n${before}\nafter:\n${after}`);
-    } finally {
-      process.env = env;
-    }
-  }],
-  ["a SIGTERM mid-review leaves HEAD where it was", async () => {
-    const dir = setup();
-    const head = sh("git rev-parse HEAD");
-    const ready = resolve(dir, "ready");
-    const child = spawn("bun", [import.meta.path, process.cwd(), dir], { env: { ...process.env, HANG: ready }, stdio: "inherit" });
-    for (let i = 0; i < 600 && !existsSync(ready); i++) Bun.sleepSync(100);
-    assert(existsSync(ready), "the review never started");
-    child.kill("SIGTERM");
-    await new Promise((r) => child.on("exit", r));
-    assert(sh("git rev-parse HEAD") === head, sh("git log --oneline"));
+    reports = [new Error("finder died")];
+    assert(await main([dir, "--reviewers", "1"]).then(() => false, () => true), "it throws");
+    assert(sh("git worktree list").split("\n").length === 1, sh("git worktree list"));
   }],
 ];
 
 function assert(ok: unknown, msg = "assertion failed"): asserts ok {
   if (!ok) throw new Error(msg);
 }
-if (process.env.HANG) {
-  // The child of the SIGTERM test.
-  process.chdir(process.argv[2]);
-  checks = ["bun one.cleanup-1.check.js"];
-  hang = process.env.HANG;
-  await main([process.argv[3]]);
-} else {
-  let failed = 0;
-  for (const [name, fn] of tests) {
-    try {
-      await fn();
-      console.log("pass", name);
-    } catch (e) {
-      failed++;
-      console.log("FAIL", name, String(e));
-    }
+let failed = 0;
+for (const [name, fn] of cases) {
+  try {
+    await fn();
+    assert(checkout() === before, `the caller's checkout changed:\n${checkout()}`);
+    console.log("pass", name);
+  } catch (e) {
+    failed++;
+    console.log("FAIL", name, String(e));
   }
-  process.exit(failed ? 1 : 0);
 }
+process.exit(failed ? 1 : 0);

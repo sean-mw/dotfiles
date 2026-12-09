@@ -1,13 +1,17 @@
 #!/usr/bin/env bun
-// Runs a reviewer that may write and run tests, and prints its findings as
-// JSON. Each finding's failing test is saved as a patch in DIR/tests and named
-// in its test field, and the tree is put back as it was. A finding whose check
-// passes on the current code is disproved and dropped. Issues listed in
-// DIR/known.md are not reported again.
+// One review pass over the diff from --base to HEAD, in a disposable worktree,
+// so the caller's checkout is never touched. Finders run in parallel and only
+// report. Then a prover commits a failing test for each finding it can prove,
+// saved as a patch in DIR/tests and named in the finding's test field. A
+// finding whose check passes on the current code is disproved and dropped.
+// Issues listed in DIR/known.md are not reported again. Prints findings,
+// unproven, design and stats as JSON, and appends the stats to DIR/log.jsonl.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { z } from "zod@4.6.7";
 
 const Finding = z.object({
@@ -15,130 +19,154 @@ const Finding = z.object({
   line: z.number().int().optional().describe("1-based, in the current file. Omit if no line fits."),
   summary: z.string().describe("In two or three sentences: the defect, its root cause, and a concrete input or state that shows it."),
   fix: z.string().describe("The change that removes the root cause, in a sentence or two. Prose, not code."),
-  check: z
-    .string()
-    .optional()
-    .describe("A command, run from the repo root, that runs only your new test. It fails because of the defect and passes once it's fixed. Omit if no test can show it."),
 });
-const Review = z.object({ findings: z.array(Finding).describe("Empty if you found none.") });
+const Design = z.object({
+  summary: z.string().describe("The design problem and the change you'd make, in two or three sentences."),
+  evidence: z.array(z.string()).describe("file:line references, or a bug class's instances. Empty if it's only an opinion."),
+});
+const Report = z.object({
+  findings: z.array(Finding).describe("Bugs. Empty if you found none."),
+  design: z.array(Design).describe("Design feedback. Empty if you have none."),
+});
+const Proofs = z.object({
+  proofs: z
+    .array(
+      z.object({
+        id: z.number().int().describe("The finding's number."),
+        check: z.string().describe("A command, run from the repo root, that runs only the new test. It fails because of the defect and passes once it's fixed."),
+      }),
+    )
+    .describe("One per finding you proved. Empty if none."),
+});
+type Finding = z.infer<typeof Finding>;
 
-const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+const FOCUS = {
+  implementation: "Look for bugs in the code.",
+  architecture: "Look at the design: glue, code in the wrong layer, duplication and missing abstractions. Report mostly design feedback.",
+};
+const BAR = {
+  normal:
+    "Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Never fabricate a state that real use can't produce, such as a faked crash mid-run, a planted lock file or impossible input.",
+  high: "Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
+};
+const USAGE = "usage: review.ts DIR [--base REF] [--focus implementation|architecture] [--tier normal|high] [--reviewers N]";
+
+const git = (cwd: string, ...args: string[]) => {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${cwd}:\n${r.stderr.trim()}`);
+  return r.stdout;
+};
+// The installed Claude Code, not the SDK's bundled copy.
+const claude = Bun.which("claude") ?? undefined;
+
+async function ask<T extends z.ZodType>(schema: T, prompt: string, cwd: string, options: object = {}): Promise<z.infer<T>> {
+  for await (const m of query({
+    prompt,
+    options: {
+      cwd,
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      settingSources: ["project"],
+      pathToClaudeCodeExecutable: claude,
+      outputFormat: { type: "json_schema", schema: z.toJSONSchema(schema, { target: "draft-7" }) },
+      ...options,
+    },
+  })) {
+    if (m.type === "result") {
+      if (m.subtype !== "success") throw new Error(`An agent failed: ${m.subtype}`);
+      return schema.parse(m.structured_output);
+    }
+  }
+  throw new Error("An agent ended without a result.");
+}
 
 export async function main(args: string[]): Promise<number> {
-  if (args.length < 1 || args.length > 2) {
-    console.error("usage: review.ts DIR [SUITE]");
+  let values, positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        base: { type: "string" },
+        focus: { type: "string", default: "implementation" },
+        tier: { type: "string", default: "normal" },
+        reviewers: { type: "string", default: "3" },
+      },
+    }));
+  } catch {}
+  const focus = values?.focus as keyof typeof FOCUS;
+  const tier = values?.tier as keyof typeof BAR;
+  const reviewers = Number(values?.reviewers);
+  if (positionals?.length !== 1 || !(focus in FOCUS) || !(tier in BAR) || !Number.isInteger(reviewers) || reviewers < 1) {
+    console.error(USAGE);
     return 2;
   }
-  const dir = resolve(args[0]);
-  const suite = args[1];
+  const dir = resolve(positionals[0]);
   const known = existsSync(resolve(dir, "known.md")) ? readFileSync(resolve(dir, "known.md"), "utf8").trim() : "";
-  const root = git("rev-parse", "--show-toplevel").stdout.trim();
-  process.chdir(root);
-  // A checkpoint commit of everything so far. The reviewer commits each test
-  // on top of it, which splits the tests by finding.
-  // A bad checkpoint would let restore() wipe whatever it missed.
-  const must = (...args: string[]) => {
-    const r = git(...args);
-    if (r.status !== 0) throw new Error(`git ${args[0]} failed, so no review: ${r.stderr.trim()}`);
-    return r.stdout.trim();
-  };
-  const index = must("write-tree");
-  let head: string, base: string;
-  try {
-    must("add", "-A");
-    const tree = must("write-tree");
-    head = must("rev-parse", "HEAD");
-    base = must("commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", "review checkpoint");
-    must("reset", "-q", "--soft", base);
-  } catch (e) {
-    git("read-tree", index);
-    throw e;
+  const head = git(".", "rev-parse", "HEAD").trim();
+  let ref = values.base;
+  if (!ref) {
+    const branch = ["origin/HEAD", "main", "master"].find((r) => spawnSync("git", ["rev-parse", "-q", "--verify", `${r}^{commit}`]).status === 0);
+    if (!branch) throw new Error("No default branch found. Pass --base.");
+    ref = git(".", "merge-base", "HEAD", branch).trim();
   }
-  // Back to exactly where it started: HEAD, index and worktree.
-  const steps = [
-    ["reset", "-q", "--hard", base],
-    ["clean", "-fdq"],
-    ["reset", "-q", "--soft", head],
-    ["read-tree", index],
-  ];
-  // Stops at the first failure, since later steps assume the earlier ones worked.
-  const restore = () => {
-    for (const step of steps) {
-      const r = git(...step);
-      if (r.status !== 0)
-        throw new Error(
-          `git ${step.join(" ")} failed, so the tree may still hold the reviewer's changes: ${r.stderr.trim()}\n` +
-            `base ${base}, head ${head}, index ${index}. To restore by hand:\n` +
-            steps.map((s) => `git ${s.join(" ")}`).join(" && "),
-        );
-    }
-  };
-  // finally doesn't run when a signal kills the process. While the reviewer
-  // runs, the first signal stops it instead, so it can't commit after the
-  // restore, and finally restores. A second signal restores right away.
-  const abort = new AbortController();
-  let reviewing = false;
-  const onSignal = (signal: NodeJS.Signals) => {
-    if (reviewing && !abort.signal.aborted) return abort.abort();
-    try {
-      restore();
-    } catch (e) {
-      console.error(e instanceof Error ? e.message : e);
-    }
-    process.exit(128 + (signal === "SIGINT" ? 2 : 15));
-  };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
-  const patches = new Map<string, string>();
-  let findings: (z.infer<typeof Finding> & { test?: string })[] = [];
+  const base = git(".", "rev-parse", "--verify", `${ref}^{commit}`).trim();
+
+  const wt = realpathSync(mkdtempSync(resolve(tmpdir(), "review-")));
+  git(".", "worktree", "add", "-q", "--detach", wt, head);
   try {
-    let review: z.infer<typeof Review> | undefined;
-    reviewing = true;
-    for await (const m of query({
-      prompt: `Run the code-review skill with args medium on this branch's changes against the default branch. Never pass --fix or --comment. For each finding a test can show, ${suite ? `add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the suite (${suite}) won't find the new one: the check runs it, and it's folded into the right test file later` : "prove the defect with a one-off command and add no file"}. Run each test and confirm it fails because of the defect, not for another reason. Commit each finding's test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and the finding's check as the commit subject. Never change non-test code. Report the findings, plus any bug it missed that you can show the same way, in the required format.${known ? ` These issues are already known, so leave them out:\n${known}` : ""}`,
-      options: {
-        // Free rein: the prompt steers it, and everything it does is undone below.
-        permissionMode: "bypassPermissions",
-        allowDangerouslySkipPermissions: true,
-        settingSources: ["project"],
-        // The installed Claude Code, not the SDK's bundled copy.
-        pathToClaudeCodeExecutable: Bun.which("claude") ?? undefined,
-        outputFormat: { type: "json_schema", schema: z.toJSONSchema(Review, { target: "draft-7" }) },
-        abortController: abort,
-      },
-    })) {
-      if (m.type === "result") {
-        if (m.subtype !== "success") throw new Error(`The reviewer failed: ${m.subtype}`);
-        review = Review.parse(m.structured_output);
-      }
+    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. ${FOCUS[focus]} Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence.${known ? ` These issues are already known, so leave them out:\n${known}` : ""}`;
+    const reports = await Promise.all(
+      Array.from({ length: reviewers }, () => ask(Report, finder, wt, { disallowedTools: ["Edit", "Write", "NotebookEdit"] })),
+    );
+    // Finders often report the same defect, so one per place.
+    const merged = new Map<string, Finding>();
+    for (const f of reports.flatMap((r) => r.findings)) {
+      const key = `${f.file}:${f.line ?? f.summary}`;
+      if (!merged.has(key)) merged.set(key, f);
     }
-    reviewing = false;
-    if (!review) throw new Error("The reviewer ended without a result.");
-    for (const c of git("rev-list", "--reverse", `${base}..HEAD`).stdout.split("\n").filter(Boolean))
-      patches.set(git("log", "-1", "--format=%s", c).stdout.trim(), git("diff", "--binary", `${c}^`, c).stdout);
-    findings = review.findings.filter((f) => {
+    const candidates = [...merged.values()];
+    const prover = `A review of the diff from ${base} to HEAD reported these findings:\n${candidates.map((f, i) => `${i + 1}. ${f.file}${f.line ? `:${f.line}` : ""}: ${f.summary}`).join("\n")}\n\nFor each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Install dependencies first if the tests need them. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number.`;
+    const { proofs } = candidates.length ? await ask(Proofs, prover, wt) : { proofs: [] };
+    // So each check sees only the committed tests. No -x, so installed dependencies stay.
+    git(wt, "reset", "-q", "--hard");
+    git(wt, "clean", "-fdq");
+    const patches = new Map<string, string>();
+    for (const c of git(wt, "rev-list", "--reverse", `${head}..HEAD`).split("\n").filter(Boolean))
+      patches.set(git(wt, "log", "-1", "--format=%s", c).trim(), git(wt, "diff", "--binary", `${c}^`, c));
+
+    mkdirSync(resolve(dir, "tests"), { recursive: true });
+    // Earlier passes into DIR left patches that their findings still name.
+    let n = Math.max(0, ...readdirSync(resolve(dir, "tests")).map((p) => Number(/^(\d+)\.patch$/.exec(p)?.[1] ?? 0)));
+    const findings: (Finding & { check: string; test: string })[] = [];
+    const unproven: { file?: string; line?: number; summary: string }[] = [];
+    candidates.forEach((f, i) => {
+      const check = proofs.find((p) => p.id === i + 1)?.check;
+      const patch = check && patches.get(check);
+      if (!check || !patch) return unproven.push({ file: f.file, line: f.line, summary: f.summary });
       // A timeout counts as not disproved.
-      if (!f.check || spawnSync("sh", ["-c", f.check], { stdio: "ignore", timeout: 10 * 60 * 1000 }).status !== 0) return true;
-      console.error(`Disproved, its check passes: ${f.summary}`);
-      return false;
+      if (spawnSync("sh", ["-c", check], { cwd: wt, stdio: "ignore", timeout: 10 * 60 * 1000 }).status === 0)
+        return console.error(`Disproved, its check passes: ${f.summary}`);
+      const test = resolve(dir, "tests", `${++n}.patch`);
+      writeFileSync(test, patch);
+      findings.push({ ...f, check, test });
     });
+    const design: z.infer<typeof Design>[] = [];
+    for (const d of reports.flatMap((r) => r.design)) d.evidence.length ? design.push(d) : unproven.push({ summary: d.summary });
+
+    const stats = {
+      reviewers: reports.map((r) => r.findings.length + r.design.length),
+      merged: candidates.length,
+      proven: findings.length,
+      unproven: unproven.length,
+      design: design.length,
+    };
+    appendFileSync(resolve(dir, "log.jsonl"), `${JSON.stringify({ time: new Date().toISOString(), base, head, focus, tier, ...stats })}\n`);
+    console.log(JSON.stringify({ findings, unproven, design, stats }, null, 2));
+    return 0;
   } finally {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
-    restore();
+    git(".", "worktree", "remove", "--force", wt);
   }
-  // Written after the clean, which would delete DIR if it were inside the repo.
-  mkdirSync(resolve(dir, "tests"), { recursive: true });
-  // Earlier passes into DIR left patches that their findings still name.
-  let n = Math.max(0, ...readdirSync(resolve(dir, "tests")).map((p) => Number(/^(\d+)\.patch$/.exec(p)?.[1] ?? 0)));
-  findings.forEach((f) => {
-    const patch = f.check && patches.get(f.check);
-    if (!patch) return;
-    f.test = resolve(dir, "tests", `${++n}.patch`);
-    writeFileSync(f.test, patch);
-  });
-  console.log(JSON.stringify({ findings }, null, 2));
-  return 0;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
