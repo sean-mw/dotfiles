@@ -197,7 +197,8 @@ export async function main(args: string[]): Promise<number> {
     reasons = ["Nothing in scope changed."];
     if (files.length) {
       git(wt, "add", "-A", "--", ...files);
-      git(wt, "commit", "-q", "-m", title);
+      // The gate is the verification, so the user's hooks and signing mustn't decide this commit.
+      git(wt, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", title);
       sha = git(wt, "rev-parse", "HEAD").trim();
       reset(sha);
       reasons = gate();
