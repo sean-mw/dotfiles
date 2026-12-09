@@ -117,7 +117,7 @@ function step(s: State) {
     mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
     out.findings.forEach((f: any, i: number) => {
       const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
-      const title = f.fix.split("\n")[0];
+      const title = f.fix.split(/(?<=\.)\s/)[0];
       const head = { check: f.check, suite: s.suite, scope: [f.file], test: f.test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
       // JSON is valid YAML, so values need no escaping.
       writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${where(f)}: ${f.summary}\n\nFix: ${f.fix}\n`);
