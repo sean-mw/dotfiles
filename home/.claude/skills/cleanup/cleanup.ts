@@ -187,6 +187,9 @@ function apply(s: State, raw: string) {
     const ids = a.items.map((x: any) => x.id).sort((x: number, y: number) => x - y);
     if (ids.join() !== items.map((_, i) => i).join()) throw new Rejected(`Answer each id from 0 to ${items.length - 1} exactly once.`);
     const fixes = a.items.filter((x: any) => x.action === "fix").map((x: any) => first(x.reason));
+    const dirty = !!git("status", "--porcelain");
+    if (dirty && !fixes.length) throw new Rejected("The working tree has changes but no item is fix. Revert them, or mark the items they fix as fix.");
+    if (!dirty && fixes.length) throw new Rejected("Some items are fix but the working tree has no changes. Make the fixes first.");
     commit(s, fixes.length === 1 ? fixes[0] : `Fix ${fixes.length} review findings\n\n${fixes.map((f: string) => `- ${f}`).join("\n")}`);
     for (const { id, action, reason } of a.items) {
       const text = `${where(s.triage[id])} ${s.triage[id].summary}`;
