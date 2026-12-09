@@ -199,7 +199,8 @@ export async function main(args: string[]): Promise<number> {
     // The gate judges the commit alone, without what was written outside scope.
     const files = changed().filter((f) => tests.has(f) || inScope(f));
     reasons = ["Nothing in scope changed."];
-    if (files.length) {
+    // The test patch alone isn't an attempt.
+    if (!files.every((f) => tests.has(f))) {
       git(wt, "add", "-A", "--", ...files);
       // The gate is the verification, so the user's hooks and signing mustn't decide this commit.
       git(wt, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", title);
