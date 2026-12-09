@@ -116,9 +116,13 @@ export async function main(args: string[]): Promise<number> {
   git(".", "worktree", "add", "-q", "--detach", wt, head);
   try {
     const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. ${FOCUS[focus]} Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence.${known ? ` These issues are already known, so leave them out:\n${known}` : ""}`;
-    const reports = await Promise.all(
+    const settled = await Promise.allSettled(
       Array.from({ length: reviewers }, () => ask(Report, finder, wt, { disallowedTools: ["Edit", "Write", "NotebookEdit"] })),
     );
+    const reports = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+    const errors = settled.flatMap((s) => (s.status === "rejected" ? [s.reason] : []));
+    if (!reports.length) throw errors[0];
+    for (const e of errors) console.error(`A finder failed, so the review continues without it: ${e instanceof Error ? e.message : e}`);
     // Finders often report the same defect, so one per place.
     const merged = new Map<string, Finding>();
     for (const f of reports.flatMap((r) => r.findings)) {
@@ -156,6 +160,7 @@ export async function main(args: string[]): Promise<number> {
 
     const stats = {
       reviewers: reports.map((r) => r.findings.length + r.design.length),
+      failed: errors.length,
       merged: candidates.length,
       proven: findings.length,
       unproven: unproven.length,

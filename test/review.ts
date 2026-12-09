@@ -67,7 +67,7 @@ async function review(dir: string, ...args: string[]) {
     findings: { summary: string; test: string }[];
     unproven: { summary: string }[];
     design: { summary: string }[];
-    stats: { reviewers: number[]; merged: number };
+    stats: { reviewers: number[]; merged: number; failed: number };
   };
 }
 
@@ -117,7 +117,13 @@ const cases: [string, () => Promise<void>][] = [
     const [second] = (await review(dir, "--reviewers", "1")).findings;
     assert(first.test !== second.test && readFileSync(first.test, "utf8").includes("f1.cleanup-1.check.js"));
   }],
-  ["the worktree is removed when a finder throws", async () => {
+  ["a pass goes on without a finder that throws, and counts it", async () => {
+    const dir = setup();
+    reports = [new Error("finder died"), { findings: [finding(1)], design: [] }];
+    const out = await review(dir, "--reviewers", "2");
+    assert(out.unproven.length === 1 && out.stats.failed === 1, JSON.stringify(out.stats));
+  }],
+  ["the worktree is removed when every finder throws", async () => {
     const dir = setup();
     reports = [new Error("finder died")];
     assert(await main([dir, "--reviewers", "1"]).then(() => false, () => true), "it throws");
