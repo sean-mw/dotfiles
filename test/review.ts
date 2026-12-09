@@ -11,8 +11,10 @@ type Report = { findings: { file: string; line?: number; summary: string; fix: s
 // commits a test for each entry in tests, keyed by finding number, that exits
 // with the given code, and reports its check. With name, the test file is
 // named that. With edit, the commit also appends to that file. With empty, it
-// commits no file. With tests null, the prover returns no structured output.
+// commits no file. It reports skipped as unproven. With tests null, the prover
+// returns no structured output.
 let reports: (Report | Error)[] = [];
+let skipped: { id: number; reason: string }[] = [];
 let tests: Record<number, number | { code: number; name?: string; edit?: string; empty?: true }> | null = {};
 mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
   query: ({ options }: any) =>
@@ -32,7 +34,7 @@ mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
         sh(`git add -A && git commit -q --no-verify --allow-empty -m '${check}' -m 'Co-Authored-By: t <t@t>'`, options.cwd);
         return { id: Number(id), check };
       });
-      yield { type: "result", subtype: "success", structured_output: { proofs } };
+      yield { type: "result", subtype: "success", structured_output: { proofs, unproven: skipped } };
     })(),
 }));
 const { main } = await import("../home/.claude/skills/cleanup/review.ts");
@@ -56,6 +58,7 @@ function setup() {
   writeFileSync("new.js", "x\n");
   reports = [];
   tests = {};
+  skipped = [];
   before = checkout();
   return mkdtempSync(resolve(tmpdir(), "review-dir-"));
 }
@@ -70,7 +73,7 @@ async function review(dir: string, ...args: string[]) {
   }
   return JSON.parse(out) as {
     findings: { summary: string; test: string }[];
-    unproven: { summary: string }[];
+    unproven: { summary: string; reason?: string }[];
     design: { summary: string }[];
     stats: { reviewers: number[]; merged: number; failed: number };
   };
@@ -84,13 +87,14 @@ const cases: [string, () => Promise<void>][] = [
     assert(out.unproven.map((u) => u.summary).join() === "bug 1,bug 2", JSON.stringify(out.unproven));
     assert(out.stats.reviewers.join() === "2,1" && out.stats.merged === 2, JSON.stringify(out.stats));
   }],
-  ["a proven finding gets its patch, and an unprovable one is unproven", async () => {
+  ["a proven finding gets its patch, and an unprovable one is unproven with the prover's reason", async () => {
     const dir = setup();
     reports = [{ findings: [finding(1), finding(2)], design: [] }];
     tests = { 1: 1 };
+    skipped = [{ id: 2, reason: "cosmetic" }];
     const out = await review(dir, "--reviewers", "1");
     assert(out.findings.length === 1 && readFileSync(out.findings[0].test, "utf8").includes("f1.cleanup-1.check.js"));
-    assert(out.unproven.map((u) => u.summary).join() === "bug 2");
+    assert(out.unproven.map((u) => `${u.summary}: ${u.reason}`).join() === "bug 2: cosmetic", JSON.stringify(out.unproven));
   }],
   ["a patch that changes an existing file, lacks the cleanup marker or is empty is unproven", async () => {
     const dir = setup();

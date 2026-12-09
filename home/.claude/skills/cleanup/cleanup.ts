@@ -16,20 +16,31 @@ const MAX_REVISIONS = 2;
 // The marker review.ts gives each ticket's test file.
 export const MARKED = /[._-]cleanup[-_]\d/;
 const FORMAT = "Converged: yes, or no and why.\nFixed:\n  [ticket] file:line  what changed\n  [judgment] file:line  what changed\nNeeds you:\n1. file:line  the problem. (a) ..., recommended. (b) ...\nDropped: N. Unlisted escalations: N, in <known.md path>. Passes: N. Suite: <command>.";
-const OWN = "You are the author and own fit and intent. Every change must fit the codebase cleanly, so never add tech debt to make a check pass. Prefer fixing a cause to patching a symptom, and one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
+const OWN = "You are the author and own fit and intent. A fix must cost less complexity than the harm it prevents, and fit the codebase cleanly, so never add tech debt or a special case to make a check pass. Fix the root of a problem: prefer one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
 const reason = z.string().min(1).describe("One line.");
 const NEEDS = {
   simplify: {
     schema: z.object({ fixed: z.array(z.string()).describe("Each change you kept, as file:line  what changed.") }),
     instructions: `Run the simplify skill. If the branch changed prose files, spawn a general-purpose agent with ${resolve(import.meta.dir, "writing.md")} and those files. Read the resulting diff against the goal and intent, and undo any change that doesn't fit or loses meaning. Don't commit. The script checks the suite and commits. ${OWN}`,
   },
+  plan: {
+    schema: z.object({
+      groups: z.array(z.object({
+        action: z.enum(["ticket", "root", "drop"]),
+        ids: z.array(z.number().int()).min(1),
+        reason: reason.describe("root: the shared cause and the fix that removes it, which becomes the ticket's task. drop: why the harm doesn't justify a fix. ticket: why it's worth fixing."),
+        scope: z.array(z.string()).optional().describe("The files the fix may edit, if not only the findings' files."),
+      })).describe("Every finding id in exactly one group."),
+    }),
+    instructions: `The review proved these findings with failing tests (check runs the test in the patch at test). Decide what is worth fixing. ticket: one finding that needs a fix of its own. root: findings that share a cause become one ticket that fixes the cause and gets all their tests. Prefer root wherever a cause, or a design item shown here, covers several findings. drop: the harm doesn't justify the complexity of a fix, such as a niche edge case that isn't a real concern. Design items are triaged later. ${OWN}`,
+  },
   triage: {
     schema: z.object({ items: z.array(z.object({ id: z.number().int(), action: z.enum(["fix", "drop", "escalate"]), reason: reason.describe("For a fix, file:line  what changed. Otherwise why.") })).describe("One per item.") }),
-    instructions: `The review couldn't prove these findings with a test, or they are design feedback with evidence. Decide each one. fix: it's cheap and fits, so fix it in the working tree now, without committing. drop: it doesn't matter. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. The script checks the suite and commits your fixes. ${OWN}`,
+    instructions: `The review couldn't prove these findings with a test, or they are design feedback with evidence. Decide each one, and drop by default. fix: only when the fix is tiny and clearly removes real harm. Fix it in the working tree now, without committing. drop: the rest, including design items a ticket already covers. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. The script checks the suite and commits your fixes. ${OWN}`,
   },
   fit: {
-    schema: z.object({ action: z.enum(["accept", "reject"]), reason, scope: z.array(z.string()).optional().describe("On reject, the rerun's scope, if the right fix needs files outside the ticket's.") }),
-    instructions: `An agent fixed a proven finding in its own worktree. Read the diff and its concerns. Accept if it fits. Reject if it doesn't fit, if its test encodes current rather than intended behavior, or if a concern names a better fix. The reason is added to the ticket and it runs again. A second reject drops it. ${OWN}`,
+    schema: z.object({ action: z.enum(["accept", "retry", "drop"]), reason, scope: z.array(z.string()).optional().describe("On retry, the rerun's scope, if the right fix needs files outside the ticket's.") }),
+    instructions: `An agent fixed a proven finding in its own worktree. Read the diff and its concerns. Reject a fix that adds a special case, patches a symptom, or adds more complexity than the harm it prevents, or whose test encodes current rather than intended behavior. accept: it fits. retry: a better fix exists, such as one a concern names. The reason is added to the ticket and it runs once more. drop: no fix is worth its cost here, so it goes to known.md. A second retry drops it. ${OWN}`,
   },
   stop: {
     schema: z.object({ action: z.enum(["revise", "escalate"]), reason }),
@@ -122,15 +133,7 @@ function step(s: State) {
       } catch {}
     }
     if (!out) return gap(s, `review.ts on pass ${s.pass}, twice`, r!), Object.assign(s, { phase: "end" });
-    mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
-    out.findings.forEach((f: any, i: number) => {
-      const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
-      const title = first(f.fix);
-      const head = { check: f.check, suite: s.suite, scope: [f.file], test: f.test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
-      // JSON is valid YAML, so values need no escaping.
-      writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${where(f)}: ${f.summary}\n\nFix: ${f.fix}\n`);
-      s.tickets.push({ path, where: where(f), title, rejects: 0, revisions: 0 });
-    });
+    if (out.findings.length) s.need = { kind: "plan", items: [...out.findings.map((f: any, id: number) => ({ id, ...f })), ...out.design.map((d: any) => ({ kind: "design", ...d }))] };
     s.triage = [...out.unproven.map((u: any) => ({ kind: "unproven", ...u })), ...out.design.map((d: any) => ({ kind: "design", ...d }))];
   } else if (s.phase === "tickets") {
     const t = s.tickets.find((t) => !t.done);
@@ -180,7 +183,28 @@ function apply(s: State, raw: string) {
   if (!parsed.success) throw new Rejected(`The answer doesn't match answer_schema:\n${z.prettifyError(parsed.error)}`);
   const a: any = parsed.data;
   const t = s.tickets.find((t) => !t.done)!;
-  if (kind === "simplify") {
+  if (kind === "plan") {
+    const found = items.filter((x: any) => x.kind !== "design") as any[];
+    const ids = a.groups.flatMap((g: any) => g.ids).sort((x: number, y: number) => x - y);
+    if (ids.join() !== found.map((_, i) => i).join()) throw new Rejected(`Put each id from 0 to ${found.length - 1} in exactly one group.`);
+    if (a.groups.some((g: any) => g.action === "ticket" && g.ids.length > 1)) throw new Rejected("A ticket group has one id. Use root for several.");
+    mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
+    a.groups.forEach((g: any, i: number) => {
+      const group = g.ids.map((id: number) => found[id]);
+      if (g.action === "drop") return group.forEach((f: any) => drop(s, `${where(f)} ${f.summary} Dropped: ${g.reason}`));
+      const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
+      const task = g.action === "root" ? g.reason : group[0].fix;
+      const title = first(task);
+      // run.ts applies one patch, and the tests add distinct files, so their patches concatenate.
+      const test = group.length > 1 ? path.replace(/md$/, "patch") : group[0].test;
+      if (group.length > 1) writeFileSync(test, group.map((f: any) => readFileSync(f.test, "utf8")).join(""));
+      const check = group.map((f: any) => (group.length > 1 ? `(${f.check})` : f.check)).join(" && ");
+      const head = { check, suite: s.suite, scope: g.scope ?? [...new Set(group.map((f: any) => f.file))], test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
+      // JSON is valid YAML, so values need no escaping.
+      writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${group.map((f: any) => `${where(f)}: ${f.summary}`).join("\n")}\n\nFix: ${task}\n`);
+      s.tickets.push({ path, where: group.map(where).join(", "), title, rejects: 0, revisions: 0 });
+    });
+  } else if (kind === "simplify") {
     commit(s, "Simplify the branch");
     s.fixed.push(...a.fixed.map((f: string) => `[judgment] ${f}`));
     Object.assign(s, { pass: 1, head: git("rev-parse", "HEAD"), phase: "review" });
@@ -208,15 +232,15 @@ function apply(s: State, raw: string) {
     }
     else spawnSync("git", ["cherry-pick", "--abort"]), gap(s, `git cherry-pick for ${t.path}`, { code: r.status ?? 4, err: r.stderr });
     t.done = true;
+  } else if (kind === "fit" && a.action === "retry" && ++t.rejects < 2) {
+    // As a Document, like run.ts, so a block-list scope written on a revise is replaced too.
+    const [, head, body] = readFileSync(t.path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)!;
+    const doc = parseDocument(head);
+    if (a.scope) doc.set("scope", a.scope);
+    writeFileSync(t.path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
   } else if (kind === "fit") {
-    if (++t.rejects < 2) {
-      // As a Document, like run.ts, so a block-list scope written on a revise is replaced too.
-      const [, head, body] = readFileSync(t.path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)!;
-      const doc = parseDocument(head);
-      if (a.scope) doc.set("scope", a.scope);
-      writeFileSync(t.path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
-    }
-    else (t.done = true), drop(s, `${t.where} ${t.title} Its fix was rejected twice: ${a.reason}`);
+    t.done = true;
+    drop(s, `${t.where} ${t.title} Dropped at fit: ${a.reason}`);
   } else if (kind === "stop" && a.action === "revise") {
     t.revisions++;
   } else if (kind === "stop") {

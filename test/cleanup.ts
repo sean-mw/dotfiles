@@ -86,10 +86,14 @@ async function start(...args: string[]) {
   const r = await cli("start", dir, "--suite", `test ! -e ${flag}`, ...args);
   assert(r.code === 0, r.out);
 }
-// Starts, answers simplify, and accepts the first fit.
-async function toFold(...args: string[]) {
+// Starts, answers simplify, and plans the first finding as its own ticket.
+async function ticketed(kind: string, ...args: string[]) {
   await start(...args);
-  await answer({ fixed: [] }, "fit");
+  await answer({ fixed: [] }, "plan");
+  return answer({ groups: [{ action: "ticket", ids: [0], reason: "worth it" }] }, kind);
+}
+async function toFold(...args: string[]) {
+  await ticketed("fit", ...args);
   return answer({ action: "accept", reason: "fits" }, "fold");
 }
 
@@ -121,8 +125,7 @@ const cases: [string, () => Promise<void>][] = [
   }],
   ["next repeats the pending need without rerunning anything", async () => {
     setup([{ ...empty, findings: [F] }], [0]);
-    await start();
-    await answer({ fixed: [] }, "fit");
+    await ticketed("fit");
     const [a, b] = [await cli("next", dir), await cli("next", dir)];
     assert(a.out === b.out && a.need.kind === "fit" && calls("run").length === 1 && calls("review").length === 1);
   }],
@@ -137,18 +140,43 @@ const cases: [string, () => Promise<void>][] = [
     assert((await cli("next", dir)).need.kind === "triage");
     assert((await cli("next")).code === 2, "no DIR is a usage error");
   }],
-  ["a rejected fit reruns with the reason, and a second reject drops it", async () => {
+  ["a retried fit reruns with the reason, and a second retry drops it", async () => {
     setup([{ ...empty, findings: [F] }], [0, 0]);
-    await start();
-    const fit = await answer({ fixed: [] }, "fit");
+    const fit = await ticketed("fit");
     // A revise may leave scope as a block list.
     writeFileSync(fit.items[0].ticket, readFileSync(fit.items[0].ticket, "utf8").replace(/^scope: .*$/m, "scope:\n  - a.js"));
-    await answer({ action: "reject", reason: "wrong layer", scope: ["a.js", "b.js"] }, "fit");
+    await answer({ action: "retry", reason: "wrong layer", scope: ["a.js", "b.js"] }, "fit");
     const { ticket } = calls("run").filter((c) => c.ticket).at(-1);
     assert(ticket.includes("rejected for fit: wrong layer") && parse(ticket.split("---\n")[1]).scope.join() === "a.js,b.js", ticket);
-    const r = (await answer({ action: "reject", reason: "still wrong" }, "done")).items[0];
+    const r = (await answer({ action: "retry", reason: "still wrong" }, "done")).items[0];
     assert(r.dropped === 1 && !r.fixed.length && sh("git log --format=%s") === "init", JSON.stringify(r));
     assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("still wrong"));
+  }],
+  ["root makes one ticket with every test in the group, and drop goes to known.md", async () => {
+    const patch = (n: number) => {
+      const path = resolve(stubs, `${n}.patch`);
+      writeFileSync(path, `diff --git a/t${n}.cleanup-${n}.js b/t${n}.cleanup-${n}.js\nnew file mode 100644\n--- /dev/null\n+++ b/t${n}.cleanup-${n}.js\n@@ -0,0 +1 @@\n+t${n}\n`);
+      return path;
+    };
+    const findings = [{ ...F, test: patch(1), check: "c1" }, { ...F, file: "b.js", test: patch(2), check: "c2" }, { ...F, line: 3, summary: "niche" }];
+    setup([{ ...empty, findings }], [1]);
+    await start();
+    await answer({ fixed: [] }, "plan");
+    const groups = [{ action: "root", ids: [1, 0], reason: "One cause. Fix it." }, { action: "drop", ids: [2], reason: "rare" }];
+    assert((await cli("answer", dir, JSON.stringify({ groups: [groups[0]] }))).code === 1, "an id left out");
+    assert((await cli("answer", dir, JSON.stringify({ groups: [{ ...groups[0], action: "ticket" }, groups[1]] }))).code === 1, "a ticket of two");
+    await answer({ groups }, "done");
+    const runs = calls("run").filter((c) => c.ticket);
+    const head = parse(runs[0].ticket.split("---\n")[1]);
+    assert(runs.length === 1 && head.check === "(c2) && (c1)" && head.scope.join() === "b.js,a.js" && runs[0].ticket.includes("# One cause."), runs[0].ticket);
+    sh(`git apply ${head.test}`);    assert(existsSync("t1.cleanup-1.js") && existsSync("t2.cleanup-2.js"), "the ticket's patch adds both tests");
+    assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("a.js:3 niche Dropped: rare"));
+  }],
+  ["a fit drop ends the ticket without a rerun", async () => {
+    setup([{ ...empty, findings: [F] }], [0, 0]);
+    await ticketed("fit");
+    const r = (await answer({ action: "drop", reason: "not worth it" }, "done")).items[0];
+    assert(calls("run").filter((c) => c.ticket).length === 1 && r.dropped === 1 && !r.fixed.length, JSON.stringify(r));
   }],
   ["fold is rejected while a marked file remains or the suite fails", async () => {
     setup([{ ...empty, findings: [F] }, empty], [0]);
@@ -170,8 +198,7 @@ const cases: [string, () => Promise<void>][] = [
   }],
   ["a third stop after two revisions escalates with its proposal", async () => {
     setup([{ ...empty, findings: [F] }], [3, 3, 3]);
-    await start();
-    await answer({ fixed: [] }, "stop");
+    await ticketed("stop");
     await answer({ action: "revise", reason: "widened" }, "stop");
     const r = (await answer({ action: "revise", reason: "widened" }, "done")).items[0];
     assert(calls("run").filter((c) => c.ticket).length === 3 && r.escalations.length === 1 && r.escalations[0].includes("widen the scope"), JSON.stringify(r));
@@ -186,14 +213,17 @@ const cases: [string, () => Promise<void>][] = [
     setup([]);
     dir = resolve("run");
     assert((await cli("start", dir, "--suite", "true")).code === 1, "refused while tracked");
+    // known.md, tickets and patches land there too, and commit() adds everything.
+    writeFileSync(".gitignore", "*.json\n");
+    sh("git add -A && git commit -qm ignore");
+    assert((await cli("start", dir, "--suite", "true")).code === 1, "refused when only state.json is ignored");
     writeFileSync(".gitignore", "run/\n");
     sh("git add -A && git commit -qm ignore");
     await start();
   }],
   ["accepting a fix that's already applied isn't a gap", async () => {
     setup([{ ...empty, findings: [F] }, empty], [0]);
-    await start();
-    const fit = await answer({ fixed: [] }, "fit");
+    const fit = await ticketed("fit");
     // -x changes the message, so only an empty pick shows it was applied.
     sh(`git cherry-pick -x ${fit.items[0].sha}`);
     await answer({ action: "accept", reason: "fits" }, "fold");
@@ -212,8 +242,7 @@ const cases: [string, () => Promise<void>][] = [
   }],
   ["a crashed ticket is a gap, and the run isn't converged", async () => {
     setup([{ ...empty, findings: [F] }], [4]);
-    await start();
-    const r = (await answer({ fixed: [] }, "done")).items[0];
+    const r = (await ticketed("done")).items[0];
     assert(!r.converged && r.gaps.length === 1 && r.gaps[0].startsWith("run.ts") && r.gaps[0].includes("exited 4"), JSON.stringify(r));
   }],
   ["a review is retried once, and failing twice ends the run unconverged", async () => {
