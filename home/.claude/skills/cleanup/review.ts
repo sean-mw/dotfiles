@@ -1,13 +1,6 @@
 #!/usr/bin/env bun
-// One review pass over the diff from --base to HEAD, in a disposable worktree,
-// so the caller's checkout is never touched. Finders run in parallel and only
-// report. Then a prover commits a failing test for each finding it can prove,
-// saved as a patch in DIR/tests and named in the finding's test field. A
-// finding whose check passes on the current code is disproved and dropped.
-// Issues listed in DIR/known.md are reported again only with new evidence. Prints findings,
-// unproven, design and stats as JSON, and appends the stats to DIR/log.jsonl.
-// The prover has unrestricted Bash and the finders have Bash, which is fine
-// since everything runs in a disposable local worktree.
+// Agents run in a disposable worktree, so their unrestricted Bash never
+// touches the caller's checkout.
 import { query } from "@anthropic-ai/claude-agent-sdk@0.3.330";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

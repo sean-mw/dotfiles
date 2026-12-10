@@ -1,8 +1,6 @@
 #!/usr/bin/env bun
-// Owns /cleanup's loop. State lives in DIR/state.json, so the agent keeps
-// nothing in mind: it asks next for one judgment, answers it, and this script
-// does the mechanical work up to the next one. Child scripts default to the
-// real review.ts and run.ts. CLEANUP_REVIEW and CLEANUP_RUN override them.
+// State lives in DIR/state.json, so the agent keeps nothing in mind: it
+// answers one judgment at a time and this script does the mechanical work.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -61,7 +59,7 @@ type State = {
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
   need: { kind: Kind; items: unknown[] } | null;
   tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[];
-  fixed: string[]; escalations: string[]; known: { at: string; text: string }[]; gaps: string[];
+  fixed: string[]; escalations: string[]; known: string[]; gaps: string[];
 };
 
 class Rejected extends Error {}
@@ -85,15 +83,8 @@ const child = (env: string, fallback: string, args: string[]) => {
 const first = (text: string) => text.trim().split(/\n|(?<=\.)\s/)[0].trim();
 const where = (f: { file?: string; line?: number }) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ""}` : "design");
 const escalate = (s: State, text: string) => s.escalations.push(text);
-// at is the dropped item's place, or places joined by ", ", so a repeat of it can be skipped.
-const drop = (s: State, at: string, text: string) => s.known.push({ at, text: `${at} ${text}` });
-// A repeat of a drop comes back only with new evidence. A design item's places are its evidence.
-const repeat = (s: State, x: any) => {
-  const at = new Set(s.known.flatMap((k) => k.at.split(", ")));
-  const places = x.file ? [where(x)] : (x.evidence ?? []).map((e: string) => /^[^\s,]+:\d+/.exec(e)?.[0]);
-  return !x.reopens && places.length && places.every((p: string) => at.has(p));
-};
-const reopen = (s: State, x: any) => (x.reopens ? { ...x, reopens: { ...x.reopens, dropped: s.known[Number(x.reopens.id.slice(1)) - 1]?.text } } : x);
+const drop = (s: State, text: string) => s.known.push(text);
+const reopen = (s: State, x: any) => (x.reopens ? { ...x, reopens: { ...x.reopens, dropped: s.known[Number(x.reopens.id.slice(1)) - 1] } } : x);
 const gap = (s: State, what: string, r: { code: number; err: string }) => s.gaps.push(`${what} exited ${r.code}: ${tail(r.err)}`);
 // Only marked files that accepted fixes added, so a project file named like one stays put.
 // diff-tree gives repo-root paths, and the run may start in a subdirectory.
@@ -116,7 +107,7 @@ function save(s: State) {
   renameSync(`${path}.tmp`, path);
   // Every escalation goes in, so the review leaves it out. Only the first few reach the report.
   const escalations = s.escalations.map((e, i) => (i < MAX_ESCALATIONS ? e : `${e} (escalated past the cap of ${MAX_ESCALATIONS})`));
-  writeFileSync(resolve(s.dir, "known.md"), [...s.known.map((k, i) => `K${i + 1} ${k.text}`), ...escalations].map((l) => `- ${l}\n`).join(""));
+  writeFileSync(resolve(s.dir, "known.md"), [...s.known.map((k, i) => `K${i + 1} ${k}`), ...escalations].map((l) => `- ${l}\n`).join(""));
 }
 const show = (s: State) => {
   const { kind, items } = s.need!;
@@ -134,7 +125,7 @@ function step(s: State) {
       if (r.code === 0) out = JSON.parse(r.out);
     } catch {}
     if (!out) return gap(s, `review.ts on pass ${s.pass}`, r), Object.assign(s, { phase: "end" });
-    const keep = (xs: any[], kind?: string) => xs.filter((x) => !repeat(s, x)).map((x) => ({ ...(kind && { kind }), ...reopen(s, x) }));
+    const keep = (xs: any[], kind?: string) => xs.map((x) => ({ ...(kind && { kind }), ...reopen(s, x) }));
     const [findings, design] = [keep(out.findings), keep(out.design, "design")];
     const unproven = keep(out.unproven, "unproven");
     if (findings.length) s.need = { kind: "plan", items: [...findings, ...design].map((x, id) => ({ id, ...x })) };
@@ -191,7 +182,7 @@ function apply(s: State, raw: string) {
     mkdirSync(resolve(s.dir, "tickets"), { recursive: true });
     a.groups.forEach((g: any, i: number) => {
       const all = g.ids.map((id: number) => items[id]);
-      if (g.action === "drop") return all.forEach((f: any) => drop(s, where(f), `${f.summary} Dropped: ${g.reason}`));
+      if (g.action === "drop") return all.forEach((f: any) => drop(s, `${where(f)} ${f.summary} Dropped: ${g.reason}`));
       const group = all.filter((x: any) => !design(x));
       const path = resolve(s.dir, "tickets", `${s.pass}-${i + 1}.md`);
       const task = g.action === "root" ? g.reason : group[0].fix;
@@ -220,7 +211,7 @@ function apply(s: State, raw: string) {
     for (const { id, action, reason } of a.items) {
       const text = `${where(s.triage[id])} ${s.triage[id].summary}`;
       if (action === "fix") s.fixed.push(`[judgment] ${reason}`);
-      else if (action === "drop") drop(s, where(s.triage[id]), `${s.triage[id].summary} Dropped: ${reason}`);
+      else if (action === "drop") drop(s, `${text} Dropped: ${reason}`);
       else escalate(s, `${text} ${reason}`);
     }
   } else if (kind === "fit" && a.action === "accept") {
@@ -245,7 +236,7 @@ function apply(s: State, raw: string) {
     escalate(s, `${t.where} ${t.title} ${a.reason}`);
   } else if (kind === "fit") {
     t.done = true;
-    drop(s, t.where, `${t.title} Dropped at fit: ${a.reason}`);
+    drop(s, `${t.where} ${t.title} Dropped at fit: ${a.reason}`);
   } else if (kind === "fold") {
     const left = marked(s);
     if (left.length) throw new Rejected(`Marked test files remain: ${left.join(", ")}`);

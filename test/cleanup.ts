@@ -159,9 +159,9 @@ const cases: [string, () => Promise<void>][] = [
     sh(`git apply ${head.test}`);    assert(existsSync("t1.cleanup-1.js") && existsSync("t2.cleanup-2.js"), "the ticket's patch adds both tests");
     assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("a.js:3 niche Dropped: rare"));
   }],
-  ["a dropped finding comes back only with new evidence, marked reopened", async () => {
+  ["a reopened finding carries the reason it was dropped", async () => {
     const reopened = { ...F, summary: "worse", reopens: { id: "K1", evidence: "loses data" } };
-    setup([{ ...empty, findings: [F, { ...F, file: "b.js" }] }, { ...empty, findings: [F, reopened], design: [{ summary: "d", evidence: ["a.js:1 again"] }] }], [0]);
+    setup([{ ...empty, findings: [F, { ...F, file: "b.js" }] }, { ...empty, findings: [reopened] }], [0]);
     await start();
     await answer({ fixed: [] }, "plan");
     await answer({ groups: [{ action: "drop", ids: [0], reason: "rare" }, { action: "ticket", ids: [1], reason: "worth it" }] }, "fit");
