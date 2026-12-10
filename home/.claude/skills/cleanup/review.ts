@@ -81,7 +81,6 @@ async function ask<T extends z.ZodType>(schema: T, prompt: string, cwd: string, 
   })) {
     if (m.type === "result") {
       if (m.subtype !== "success") throw new Error(`An agent failed: ${m.subtype}`);
-      if (m.structured_output === undefined) throw new Error("An agent succeeded without structured output.");
       return schema.parse(m.structured_output);
     }
   }

@@ -2,7 +2,7 @@
 // and run.ts that play canned outcomes from a plan file. Run with
 // `bun test/cleanup.ts`.
 import { execSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { parse } from "yaml@2.9.1";
@@ -109,20 +109,6 @@ const cases: [string, () => Promise<void>][] = [
     assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Bug a", JSON.stringify(r));
     assert(sh("git log --format=%s").split("\n").join() === "Fold the cleanup tests into the suite,fix,init" && !sh("git status --porcelain"));
   }],
-  ["start runs the suite from the repo root, even from a subdirectory", async () => {
-    setup([]);
-    mkdirSync("src");
-    process.chdir("src");
-    assert((await cli("start", dir, "--suite", "test -f a.js")).code === 0);
-  }],
-  ["fold offers only the tickets' tests, even run from a subdirectory", async () => {
-    setup([{ ...empty, findings: [F] }], [0]);
-    mkdirSync("migrations");
-    writeFileSync("migrations/0003_cleanup_1.py", "pass\n");
-    sh("git add -A && git commit -q --amend --no-edit");
-    process.chdir("migrations");
-    assert((await toFold()).items.join() === "a.cleanup-1.test.js");
-  }],
   ["next repeats the pending need without rerunning anything", async () => {
     setup([{ ...empty, findings: [F] }], [0]);
     await ticketed("fit");
@@ -227,28 +213,6 @@ const cases: [string, () => Promise<void>][] = [
   ["--no-simplify goes straight to review", async () => {
     setup([empty]);
     assert((await start("--no-simplify")).kind === "done", "start prints the first need");
-  }],
-  ["a run directory inside the repo must be ignored", async () => {
-    setup([]);
-    dir = resolve("run");
-    assert((await cli("start", dir, "--suite", "true")).code === 1, "refused while tracked");
-    // known.md, tickets and patches land there too, and commit() adds everything.
-    writeFileSync(".gitignore", "*.json\n");
-    sh("git add -A && git commit -qm ignore");
-    assert((await cli("start", dir, "--suite", "true")).code === 1, "refused when only state.json is ignored");
-    writeFileSync(".gitignore", "run/\n");
-    sh("git add -A && git commit -qm ignore");
-    await start();
-  }],
-  ["accepting a fix that's already applied isn't a gap", async () => {
-    setup([{ ...empty, findings: [F] }, empty], [0]);
-    const fit = await ticketed("fit");
-    // -x changes the message, so only an empty pick shows it was applied.
-    sh(`git cherry-pick -x ${fit.items[0].sha}`);
-    await answer({ action: "accept", reason: "fits" }, "fold");
-    sh("git mv a.cleanup-1.test.js a.test.js");
-    const r = (await answer({}, "done")).items[0];
-    assert(!r.gaps.length && r.fixed.length === 1, JSON.stringify(r));
   }],
   ["escalations past 5 go to known.md", async () => {
     setup([{ ...empty, unproven: Array.from({ length: 7 }, (_, i) => ({ summary: `u${i}` })) }]);

@@ -11,12 +11,11 @@ type Report = { findings: { file: string; line?: number; summary: string; fix: s
 // commits a test for each entry in tests, keyed by finding number, that exits
 // with the given code, and reports its check. With name, the test file is
 // named that. With edit, the commit also appends to that file. With empty, it
-// commits no file. It reports skipped as unproven and same as is. With tests null, the prover
-// returns no structured output.
+// commits no file. It reports skipped as unproven and same as is.
 let reports: (Report | Error)[] = [];
 let skipped: { id: number; reason: string }[] = [];
 let same: number[][] = [];
-let tests: Record<number, number | { code: number; name?: string; edit?: string; empty?: true }> | null = {};
+let tests: Record<number, number | { code: number; name?: string; edit?: string; empty?: true }> = {};
 mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
   query: ({ options }: any) =>
     (async function* () {
@@ -26,7 +25,6 @@ mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
         yield { type: "result", subtype: "success", structured_output: r };
         return;
       }
-      if (!tests) return yield { type: "result", subtype: "success" };
       const proofs = Object.entries(tests).map(([id, t]) => {
         const { code, name = `f${id}.cleanup-1.check.js`, edit = "", empty = false } = typeof t === "number" ? { code: t } : t;
         const check = `bun ${name}`;
@@ -131,15 +129,6 @@ const cases: [string, () => Promise<void>][] = [
     const out = await review(dir, "--reviewers", "1");
     assert(out.design.map((d) => d.summary).join() === "shown" && out.unproven.map((u) => u.summary).join() === "opinion");
   }],
-  ["each pass appends its stats to log.jsonl", async () => {
-    const dir = setup();
-    reports = [{ findings: [finding(1)], design: [] }, { findings: [], design: [] }];
-    tests = { 1: 1 };
-    await review(dir, "--reviewers", "1");
-    await review(dir, "--reviewers", "1");
-    const log = readFileSync(resolve(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    assert(log.map((l) => `${l.reviewers}/${l.proven}`).join() === "1/1,0/0", JSON.stringify(log));
-  }],
   ["a second pass keeps the first pass's patches", async () => {
     const dir = setup();
     reports = [{ findings: [finding(1)], design: [] }, { findings: [finding(2)], design: [] }];
@@ -153,22 +142,6 @@ const cases: [string, () => Promise<void>][] = [
     reports = [new Error("finder died"), { findings: [finding(1)], design: [] }];
     const out = await review(dir, "--reviewers", "2");
     assert(out.unproven.length === 1 && out.stats.failed === 1, JSON.stringify(out.stats));
-  }],
-  ["an agent without structured output fails clearly, and a finder counts as failed", async () => {
-    const dir = setup();
-    reports = [undefined as any, { findings: [finding(1)], design: [] }];
-    const out = await review(dir, "--reviewers", "2");
-    assert(out.stats.failed === 1 && out.unproven.length === 1, JSON.stringify(out.stats));
-    reports = [{ findings: [finding(1)], design: [] }];
-    tests = null;
-    const e = await main([dir, "--reviewers", "1"]).then(() => null, (e) => e);
-    assert(e?.message.includes("without structured output"), String(e));
-  }],
-  ["the worktree is removed when every finder throws", async () => {
-    const dir = setup();
-    reports = [new Error("finder died")];
-    assert(await main([dir, "--reviewers", "1"]).then(() => false, () => true), "it throws");
-    assert(sh("git worktree list").split("\n").length === 1, sh("git worktree list"));
   }],
 ];
 

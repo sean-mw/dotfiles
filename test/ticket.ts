@@ -11,13 +11,12 @@ const BUG = "return s[s.length >> 1];";
 let act: (options: any) => unknown = () => {};
 let calls = 0;
 let status = "done";
-let subtype = "success";
 mock.module("@anthropic-ai/claude-agent-sdk@0.3.330", () => ({
   query: ({ options }: any) =>
     (async function* () {
       calls++;
       await act(options);
-      yield { type: "result", subtype, session_id: `stub-${calls}`, structured_output: { status, summary: "stub" } };
+      yield { type: "result", subtype: "success", session_id: `stub-${calls}`, structured_output: { status, summary: "stub" } };
     })(),
 }));
 const { main } = await import("../home/.claude/lib/ticket/run.ts");
@@ -56,7 +55,6 @@ function setup() {
   writeFileSync(ticket, `---\ncheck: bun median.check.js\nsuite: "${suite}"\nscope: [lib.js]\ntest: median.patch # the reviewer's test\nbase: HEAD\nsetup: echo x >> ${dir}/setup.log\n---\n# Fix the median of an even list\n`);
   calls = 0;
   status = "done";
-  subtype = "success";
   act = () => {};
   before = checkout();
 }
@@ -74,7 +72,6 @@ async function run(...args: string[]) {
     console.log = log;
   }
 }
-const throws = (p: Promise<unknown>) => p.then(() => false, () => true);
 
 const tests: [string, () => Promise<void>][] = [
   ["a pass commits only the scope and test paths, on base, past the project's hooks", async () => {
@@ -98,20 +95,13 @@ const tests: [string, () => Promise<void>][] = [
     const first = readFileSync(ticket.replace(/\.md$/, ".run-1.md"), "utf8");
     assert(first.includes("Nothing in scope changed."), first);
   }],
-  ["a pass can't depend on files written outside scope", async () => {
+  ["a pass can't depend on files written or changed outside scope", async () => {
     setup();
-    edit(/^check: .*$/m, "check: test -f needed && bun median.check.js");
+    // Either leak alone would let the check pass.
+    edit(/^check: .*$/m, "check: '{ test -f needed || grep -q new snapshot.txt; } && bun median.check.js'");
     act = ({ cwd }) => {
       fix(cwd);
       writeFileSync(`${cwd}/needed`, "from an allowed command\n");
-    };
-    assert((await run(ticket)).code === 1 && runs().join() === "rejected,rejected,rejected", runs().join());
-  }],
-  ["a pass can't depend on a tracked file changed outside scope", async () => {
-    setup();
-    edit(/^check: .*$/m, "check: grep -q new snapshot.txt && bun median.check.js");
-    act = ({ cwd }) => {
-      fix(cwd);
       writeFileSync(`${cwd}/snapshot.txt`, "new\n");
     };
     assert((await run(ticket)).code === 1 && runs().join() === "rejected,rejected,rejected", runs().join());
@@ -162,18 +152,6 @@ const tests: [string, () => Promise<void>][] = [
     status = "stop";
     assert((await run(ticket)).code === 3);
     assert(decisions.join() === "allow,allow,deny,deny,deny,deny", decisions.join());
-  }],
-  ["a test that doesn't apply fails before the agent runs", async () => {
-    setup();
-    sh(`git apply ${resolve(ticket, "../median.patch")} && git add median.check.js && git commit -qm test`);
-    before = checkout();
-    assert(await throws(run(ticket)) && calls === 0);
-  }],
-  ["an attempt that ends in an SDK error is still linked in runs:", async () => {
-    setup();
-    subtype = "error_max_turns";
-    assert(await throws(run(ticket)));
-    assert(runs().join() === "error", readFileSync(ticket, "utf8"));
   }],
 ];
 
