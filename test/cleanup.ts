@@ -33,7 +33,6 @@ ${body}
 process.env.CLEANUP_REVIEW = stub("review", `const next = plan.review.shift();
 writeFileSync(process.env.PLAN, JSON.stringify(plan));
 if (typeof next === "number") process.exit(next);
-appendFileSync(args[0] + "/log.jsonl", "{}\\n");
 console.log(JSON.stringify(next));`);
 process.env.CLEANUP_RUN = stub("run", `const code = plan.run.shift();
 writeFileSync(process.env.PLAN, JSON.stringify(plan));
@@ -184,8 +183,6 @@ const cases: [string, () => Promise<void>][] = [
     sh("git mv a.cleanup-1.test.js a.test.js");
     const plan = await answer({}, "plan");
     assert(plan.items.length === 1 && plan.items[0].reopens.dropped === "a.js:1 bug Dropped: rare", JSON.stringify(plan.items));
-    const log = readFileSync(resolve(dir, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).skipped);
-    assert(log.join() === "0,2", "the log counts the skipped repeats");
   }],
   ["each ticket runs on HEAD after the tickets accepted before it", async () => {
     setup([{ ...empty, findings: [F, { ...F, file: "b.js" }] }], [0, 0]);
@@ -227,10 +224,9 @@ const cases: [string, () => Promise<void>][] = [
     const r = (await answer({ action: "revise", reason: "widened" }, "done")).items[0];
     assert(calls("run").filter((c) => c.ticket).length === 3 && r.escalations.length === 1 && r.escalations[0].includes("widen the scope"), JSON.stringify(r));
   }],
-  ["--no-simplify goes straight to review, passing --focus and --reviewers", async () => {
+  ["--no-simplify goes straight to review", async () => {
     setup([empty]);
-    assert((await start("--no-simplify", "--focus", "architecture", "--reviewers", "2")).kind === "done", "start prints the first need");
-    assert(calls("review")[0].args.join(" ").endsWith("--focus architecture --reviewers 2"), JSON.stringify(calls("review")));
+    assert((await start("--no-simplify")).kind === "done", "start prints the first need");
   }],
   ["a run directory inside the repo must be ignored", async () => {
     setup([]);
@@ -267,16 +263,6 @@ const cases: [string, () => Promise<void>][] = [
     setup([{ ...empty, findings: [F] }], [4]);
     const r = (await ticketed("done")).items[0];
     assert(!r.converged && r.gaps.length === 1 && r.gaps[0].startsWith("run.ts") && r.gaps[0].includes("exited 4"), JSON.stringify(r));
-  }],
-  ["a review is retried once, and failing twice ends the run unconverged", async () => {
-    setup([1, empty]);
-    await start();
-    const ok = (await answer({ fixed: [] }, "done")).items[0];
-    assert(ok.converged && !ok.gaps.length && calls("review").length === 2, JSON.stringify(ok));
-    setup([1, 1]);
-    await start();
-    const r = (await answer({ fixed: [] }, "done")).items[0];
-    assert(!r.converged && r.gaps.length === 1 && r.gaps[0].startsWith("review.ts") && calls("review").length === 2, JSON.stringify(r));
   }],
 ];
 

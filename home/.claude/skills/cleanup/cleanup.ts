@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { parseDocument } from "yaml@2.9.1";
 import { z } from "zod@4.6.7";
 
-const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--base REF] [--setup CMD] [--focus F] [--reviewers N] [--no-simplify]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
+const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--setup CMD] [--no-simplify]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
 const MAX_ESCALATIONS = 5;
 const MAX_REVISIONS = 2;
 // The marker review.ts gives each ticket's test file.
@@ -62,11 +62,10 @@ const NEEDS = {
 type Kind = keyof typeof NEEDS;
 type Ticket = { path: string; where: string; title: string; rejects: number; revisions: number; done?: boolean; tests?: string[] };
 type State = {
-  dir: string; tier: string; cap: number; base?: string; setup?: string; suite: string;
+  dir: string; tier: string; cap: number; setup?: string; suite: string;
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
   need: { kind: Kind; items: unknown[] } | null;
   tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[];
-  focus?: string; reviewers?: string;
   fixed: string[]; escalations: string[]; known: { at: string; text: string }[]; gaps: string[];
 };
 
@@ -133,28 +132,18 @@ const show = (s: State) => {
 // One mechanical step. Each step either sets a need or moves the phase on.
 function step(s: State) {
   if (s.phase === "review") {
-    const opts = { base: s.base, setup: s.setup, focus: s.focus, reviewers: s.reviewers };
-    const args = [s.dir, "--tier", s.tier, ...Object.entries(opts).flatMap(([k, v]) => (v ? [`--${k}`, v] : []))];
     Object.assign(s, { phase: "tickets", tickets: [], triage: [] });
-    let r, out;
-    // Agents fail now and then, so one retry before the run ends unconverged.
-    for (let i = 0; i < 2 && !out; i++) {
-      r = child("CLEANUP_REVIEW", "review.ts", args);
-      try {
-        if (r.code === 0) out = JSON.parse(r.out);
-      } catch {}
-    }
-    if (!out) return gap(s, `review.ts on pass ${s.pass}, twice`, r!), Object.assign(s, { phase: "end" });
+    const r = child("CLEANUP_REVIEW", "review.ts", [s.dir, "--tier", s.tier, ...(s.setup ? ["--setup", s.setup] : [])]);
+    let out;
+    try {
+      if (r.code === 0) out = JSON.parse(r.out);
+    } catch {}
+    if (!out) return gap(s, `review.ts on pass ${s.pass}`, r), Object.assign(s, { phase: "end" });
     const keep = (xs: any[], kind?: string) => xs.filter((x) => !repeat(s, x)).map((x) => ({ ...(kind && { kind }), ...reopen(s, x) }));
     const [findings, design] = [keep(out.findings), keep(out.design, "design")];
     const unproven = keep(out.unproven, "unproven");
     if (findings.length) s.need = { kind: "plan", items: [...findings, ...design].map((x, id) => ({ id, ...x })) };
     s.triage = [...unproven, ...design];
-    // known.md repeats are skipped here, after review.ts logged them, so the log says how many.
-    const logPath = resolve(s.dir, "log.jsonl");
-    const lines = existsSync(logPath) ? readFileSync(logPath, "utf8").trimEnd().split("\n") : [];
-    const skipped = out.findings.length + out.unproven.length + out.design.length - findings.length - unproven.length - design.length;
-    if (lines.length) writeFileSync(logPath, `${[...lines.slice(0, -1), JSON.stringify({ ...JSON.parse(lines.at(-1)!), skipped })].join("\n")}\n`);
   } else if (s.phase === "tickets") {
     const t = s.tickets.find((t) => !t.done);
     if (!t) return Object.assign(s, { phase: "triage" });
@@ -278,7 +267,7 @@ export async function main(args: string[]): Promise<number> {
   try {
     let s: State;
     if (cmd === "start" && dir) {
-      const { values } = parseArgs({ args: rest, options: { tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, base: { type: "string" }, setup: { type: "string" }, suite: { type: "string" }, focus: { type: "string" }, reviewers: { type: "string" }, "no-simplify": { type: "boolean" } } });
+      const { values } = parseArgs({ args: rest, options: { tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, setup: { type: "string" }, suite: { type: "string" }, "no-simplify": { type: "boolean" } } });
       const cap = Number(values.passes);
       if (!["normal", "high"].includes(values.tier) || !Number.isInteger(cap) || cap < 1 || !values.suite) throw new Usage();
       if (existsSync(statePath)) throw new Rejected(`${dir} already has a run. Use next, or start in a new directory.`);
@@ -288,7 +277,7 @@ export async function main(args: string[]): Promise<number> {
       if (`${realpathSync(dir)}/`.startsWith(`${git("rev-parse", "--show-toplevel")}/`) && spawnSync("git", ["check-ignore", "-q", `${realpathSync(dir)}/`]).status !== 0)
         throw new Rejected(`${dir} is inside the repo and not ignored. Use a scratchpad directory.`);
       const skip = values["no-simplify"];
-      s = { dir, tier: values.tier, cap, base: values.base, setup: values.setup, suite: values.suite, focus: values.focus, reviewers: values.reviewers, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
+      s = { dir, tier: values.tier, cap, setup: values.setup, suite: values.suite, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
       const fails = suiteFails(s);
       if (fails) throw new Rejected(`The suite fails, and cleanup expects working code:\n${fails}`);
       save(s);

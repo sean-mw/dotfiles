@@ -51,16 +51,12 @@ const Proofs = z.object({
 type Finding = z.infer<typeof Finding>;
 type Item = Finding | z.infer<typeof Design>;
 
-const FOCUS = {
-  implementation: "Look for bugs in the code.",
-  architecture: "Look at the design: glue, code in the wrong layer, duplication and missing abstractions. Report mostly design feedback.",
-};
 const BAR = {
   normal:
     "Prove only a finding that matters: a user-visible failure in ordinary use, such as wrong output, lost data, or a command that errors or hangs. Leave cosmetic issues, rare inputs, wording and hygiene unproven. Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Every state a test sets up, including what a mock or stand-in does, must be one real use produces. So no faked crash mid-run, planted lock file, impossible input, or dependency that fails once and then passes. When in doubt, write no test and leave the finding unproven.",
   high: "Prove only a finding that does real harm, though rarer inputs count. Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
 };
-const USAGE = "usage: review.ts DIR [--base REF] [--focus implementation|architecture] [--tier normal|high] [--reviewers N] [--setup CMD]";
+const USAGE = "usage: review.ts DIR [--tier normal|high] [--reviewers N] [--setup CMD]";
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -99,8 +95,6 @@ export async function main(args: string[]): Promise<number> {
       args,
       allowPositionals: true,
       options: {
-        base: { type: "string" },
-        focus: { type: "string", default: "implementation" },
         tier: { type: "string", default: "normal" },
         reviewers: { type: "string", default: "3" },
         setup: { type: "string" },
@@ -110,10 +104,9 @@ export async function main(args: string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
-  const focus = values.focus as keyof typeof FOCUS;
   const tier = values.tier as keyof typeof BAR;
   const reviewers = Number(values.reviewers);
-  if (positionals.length !== 1 || !(focus in FOCUS) || !(tier in BAR) || !Number.isInteger(reviewers) || reviewers < 1) {
+  if (positionals.length !== 1 || !(tier in BAR) || !Number.isInteger(reviewers) || reviewers < 1) {
     console.error(USAGE);
     return 2;
   }
@@ -121,16 +114,14 @@ export async function main(args: string[]): Promise<number> {
   const known = existsSync(resolve(dir, "known.md")) ? readFileSync(resolve(dir, "known.md"), "utf8").trim() : "";
   const head = git(".", "rev-parse", "HEAD").trim();
   const branch = ["origin/HEAD", "main", "master"].find((r) => spawnSync("git", ["rev-parse", "-q", "--verify", `${r}^{commit}`]).status === 0);
-  // Where the branch starts, so a bug from an earlier commit of it isn't pre-existing when --base reviews only part of it.
-  const origin = branch && git(".", "merge-base", "HEAD", branch).trim();
-  const ref = values.base ?? origin;
-  if (!ref) throw new Error("No default branch found. Pass --base.");
-  const base = git(".", "rev-parse", "--verify", `${ref}^{commit}`).trim();
+  if (!branch) throw new Error("No default branch found.");
+  // Where the branch starts, which is also what pre-existing is judged against.
+  const base = git(".", "merge-base", "HEAD", branch).trim();
 
   const wt = realpathSync(mkdtempSync(resolve(tmpdir(), "review-")));
   git(".", "worktree", "add", "-q", "--detach", wt, head);
   try {
-    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. ${FOCUS[focus]} Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates ${origin || base}, where the branch starts, marked preexisting.${known ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${known}` : ""}`;
+    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates ${base}, where the branch starts, marked preexisting.${known ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${known}` : ""}`;
     const settled = await Promise.allSettled(
       Array.from({ length: reviewers }, () => ask(Report, finder, wt, { disallowedTools: ["Edit", "Write", "NotebookEdit"] })),
     );
@@ -202,7 +193,7 @@ export async function main(args: string[]): Promise<number> {
       unproven: unproven.length,
       design: design.length,
     };
-    appendFileSync(resolve(dir, "log.jsonl"), `${JSON.stringify({ time: new Date().toISOString(), base, head, focus, tier, ...stats })}\n`);
+    appendFileSync(resolve(dir, "log.jsonl"), `${JSON.stringify({ time: new Date().toISOString(), base, head, tier, ...stats })}\n`);
     console.log(JSON.stringify({ findings, unproven, design, stats }, null, 2));
     return 0;
   } finally {
