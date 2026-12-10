@@ -12,7 +12,6 @@ import { z } from "zod@4.6.7";
 
 const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--setup CMD] [--no-simplify]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
 const MAX_ESCALATIONS = 5;
-const MAX_REVISIONS = 2;
 // The marker review.ts gives each ticket's test file.
 export const MARKED = /[._-]cleanup[-_]\d/;
 const FORMAT = "Converged: yes, or no and why.\nFixed:\n  [ticket] file:line  what changed\n  [judgment] file:line  what changed\nNeeds you:\n1. file:line  the problem. (a) ..., recommended. (b) ...\nDropped: N. Unlisted escalations: N, in <known.md path>. Passes: N. Suite: <command>.";
@@ -43,12 +42,8 @@ const NEEDS = {
     instructions: `The review couldn't prove these findings with a test, or they are design feedback with evidence. Decide each one, and drop by default. fix: only when the fix is tiny and clearly removes real harm. Fix it in the working tree now, without committing. drop: the rest, including design items a ticket already covers. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. An item marked preexisting predates the branch: drop it unless the fix is small and in a file the branch already changes. A bigger one is an escalation that suggests a follow-up, never part of this branch. ${DROP} ${REOPENED} ${RAISED} The script checks the suite and commits your fixes. ${OWN}`,
   },
   fit: {
-    schema: z.object({ action: z.enum(["accept", "retry", "drop"]), reason, scope: z.array(z.string()).optional().describe("On retry, the rerun's scope, if the right fix needs files outside the ticket's.") }),
-    instructions: `An agent fixed a proven finding in its own worktree. Read the diff and its concerns. Reject a fix that adds a special case, patches a symptom, or adds more complexity than the harm it prevents, or whose test encodes current rather than intended behavior. accept: it fits. retry: a better fix exists, such as one a concern names. The reason is added to the ticket and it runs once more. drop: no fix is worth its cost here, so it goes to known.md. A second retry drops it. ${OWN}`,
-  },
-  stop: {
-    schema: z.object({ action: z.enum(["revise", "escalate"]), reason }),
-    instructions: `The ticket agent stopped and proposed something outside its ticket. Judge the proposal. revise: edit the ticket file (task, check or scope) and the script runs it again. escalate: the proposal needs the user. After ${MAX_REVISIONS} revisions, another stop escalates on its own. ${OWN}`,
+    schema: z.object({ action: z.enum(["accept", "retry", "drop", "escalate"]), reason, scope: z.array(z.string()).optional().describe("On retry, the rerun's scope, if the right fix needs files outside the ticket's.") }),
+    instructions: `An agent fixed a proven finding in its own worktree, or stopped and proposed something outside its ticket. Read the diff and its concerns, or the proposal. Reject a fix that adds a special case, patches a symptom, or adds more complexity than the harm it prevents, or whose test encodes current rather than intended behavior. accept: the fix fits. retry: a better fix exists, such as one a concern names, or the proposal holds with a new scope. The reason is added to the ticket and it runs once more. drop: no fix is worth its cost here, so it goes to known.md. escalate: it needs the user. A second retry drops a fix and escalates a stop. ${OWN}`,
   },
   fold: {
     schema: z.object({}),
@@ -60,7 +55,7 @@ const NEEDS = {
   },
 };
 type Kind = keyof typeof NEEDS;
-type Ticket = { path: string; where: string; title: string; rejects: number; revisions: number; done?: boolean; tests?: string[] };
+type Ticket = { path: string; where: string; title: string; rejects: number; done?: boolean; tests?: string[] };
 type State = {
   dir: string; tier: string; cap: number; setup?: string; suite: string;
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
@@ -150,8 +145,7 @@ function step(s: State) {
     const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", [t.path]);
     const sha = /^PASS (\w+)$/m.exec(r.out)?.[1];
     if (r.code === 0 && sha) s.need = { kind: "fit", items: [{ ticket: t.path, sha, report: r.out, diff: git("show", sha) }] };
-    else if (r.code === 3 && t.revisions >= MAX_REVISIONS) (t.done = true), escalate(s, `${t.where} ${t.title}: stopped again after ${MAX_REVISIONS} revisions. ${r.out.replace(/\s+/g, " ").trim()}`);
-    else if (r.code === 3) s.need = { kind: "stop", items: [{ ticket: t.path, proposal: r.out }] };
+    else if (r.code === 3) s.need = { kind: "fit", items: [{ ticket: t.path, proposal: r.out }] };
     else if (r.code === 1) (t.done = true), escalate(s, `${t.where} ${t.title}: the ticket failed, see ${t.path}`);
     else (t.done = true), gap(s, `run.ts ${t.path}`, r);
   } else if (s.phase === "triage") {
@@ -209,7 +203,7 @@ function apply(s: State, raw: string) {
       const head = { check, suite: s.suite, scope: g.scope ?? [...new Set(group.map((f: any) => f.file))], test, base: "HEAD", ...(s.setup && { setup: s.setup }) };
       // JSON is valid YAML, so values need no escaping.
       writeFileSync(path, `---\n${Object.entries(head).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n# ${title}\n\n${all.map((f: any) => `${where(f)}: ${f.summary}`).join("\n")}\n\nFix: ${task}\n\nThis was written at review, and earlier tickets may have changed the code since. Where a quote here differs from the code, trust the code and the test.\n`);
-      s.tickets.push({ path, where: group.map(where).join(", "), title, rejects: 0, revisions: 0 });
+      s.tickets.push({ path, where: group.map(where).join(", "), title, rejects: 0 });
     });
   } else if (kind === "simplify") {
     commit(s, "Simplify the branch");
@@ -230,7 +224,8 @@ function apply(s: State, raw: string) {
       else escalate(s, `${text} ${reason}`);
     }
   } else if (kind === "fit" && a.action === "accept") {
-    const { sha } = items[0] as { sha: string };
+    const { sha } = items[0] as { sha?: string };
+    if (!sha) throw new Rejected("The agent stopped, so there is no fix to accept.");
     // --empty=drop, so a fix already applied, say by a run that crashed before saving, counts as done.
     const r = spawnSync("git", ["cherry-pick", "--empty=drop", sha], { encoding: "utf8" });
     if (r.status === 0) {
@@ -240,19 +235,17 @@ function apply(s: State, raw: string) {
     else spawnSync("git", ["cherry-pick", "--abort"]), gap(s, `git cherry-pick for ${t.path}`, { code: r.status ?? 4, err: r.stderr });
     t.done = true;
   } else if (kind === "fit" && a.action === "retry" && ++t.rejects < 2) {
-    // As a Document, like run.ts, so a block-list scope written on a revise is replaced too.
+    // As a Document, like run.ts, so a block-list scope is replaced too.
     const [, head, body] = readFileSync(t.path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)!;
     const doc = parseDocument(head);
     if (a.scope) doc.set("scope", a.scope);
-    writeFileSync(t.path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}\nAn earlier fix was rejected for fit: ${a.reason}\n`);
+    writeFileSync(t.path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}\nAn earlier attempt was sent back: ${a.reason}\n`);
+  } else if (kind === "fit" && (a.action === "escalate" || (a.action === "retry" && "proposal" in (items[0] as object)))) {
+    t.done = true;
+    escalate(s, `${t.where} ${t.title} ${a.reason}`);
   } else if (kind === "fit") {
     t.done = true;
     drop(s, t.where, `${t.title} Dropped at fit: ${a.reason}`);
-  } else if (kind === "stop" && a.action === "revise") {
-    t.revisions++;
-  } else if (kind === "stop") {
-    t.done = true;
-    escalate(s, `${t.where} ${t.title} ${a.reason}`);
   } else if (kind === "fold") {
     const left = marked(s);
     if (left.length) throw new Rejected(`Marked test files remain: ${left.join(", ")}`);

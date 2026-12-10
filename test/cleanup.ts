@@ -129,11 +129,11 @@ const cases: [string, () => Promise<void>][] = [
   ["a retried fit reruns with the reason, and a second retry drops it", async () => {
     setup([{ ...empty, findings: [F] }], [0, 0]);
     const fit = await ticketed("fit");
-    // A revise may leave scope as a block list.
+    // The ticket may have scope as a block list.
     writeFileSync(fit.items[0].ticket, readFileSync(fit.items[0].ticket, "utf8").replace(/^scope: .*$/m, "scope:\n  - a.js"));
     await answer({ action: "retry", reason: "wrong layer", scope: ["a.js", "b.js"] }, "fit");
     const { ticket } = calls("run").filter((c) => c.ticket).at(-1);
-    assert(ticket.includes("rejected for fit: wrong layer") && parse(ticket.split("---\n")[1]).scope.join() === "a.js,b.js", ticket);
+    assert(ticket.includes("sent back: wrong layer") && parse(ticket.split("---\n")[1]).scope.join() === "a.js,b.js", ticket);
     const r = (await answer({ action: "retry", reason: "still wrong" }, "done")).items[0];
     assert(r.dropped === 1 && !r.fixed.length && sh("git log --format=%s") === "init", JSON.stringify(r));
     assert(readFileSync(resolve(dir, "known.md"), "utf8").includes("still wrong"));
@@ -203,12 +203,14 @@ const cases: [string, () => Promise<void>][] = [
     const r = (await answer({}, "done")).items[0];
     assert(r.capHit && !r.converged && r.passes === 1 && calls("review").length === 1, JSON.stringify(r));
   }],
-  ["a third stop after two revisions escalates with its proposal", async () => {
-    setup([{ ...empty, findings: [F] }], [3, 3, 3]);
-    await ticketed("stop");
-    await answer({ action: "revise", reason: "widened" }, "stop");
-    const r = (await answer({ action: "revise", reason: "widened" }, "done")).items[0];
-    assert(calls("run").filter((c) => c.ticket).length === 3 && r.escalations.length === 1 && r.escalations[0].includes("widen the scope"), JSON.stringify(r));
+  ["a stop comes to fit with its proposal, and a second retry escalates it", async () => {
+    setup([{ ...empty, findings: [F] }], [3, 3]);
+    const fit = await ticketed("fit");
+    assert(fit.items[0].proposal.includes("widen the scope"), JSON.stringify(fit));
+    assert((await cli("answer", dir, '{"action":"accept","reason":"x"}')).code === 1, "nothing to accept");
+    await answer({ action: "retry", reason: "widened", scope: ["a.js", "b.js"] }, "fit");
+    const r = (await answer({ action: "retry", reason: "needs b.js" }, "done")).items[0];
+    assert(calls("run").filter((c) => c.ticket).length === 2 && r.escalations.length === 1 && r.escalations[0].includes("needs b.js") && !r.dropped, JSON.stringify(r));
   }],
   ["--no-simplify goes straight to review", async () => {
     setup([empty]);
