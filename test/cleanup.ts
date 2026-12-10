@@ -35,18 +35,16 @@ writeFileSync(process.env.PLAN, JSON.stringify(plan));
 if (typeof next === "number") process.exit(next);
 appendFileSync(args[0] + "/log.jsonl", "{}\\n");
 console.log(JSON.stringify(next));`);
-process.env.CLEANUP_RUN = stub("run", `if (args[0] === "--clean") process.exit(execSync("git worktree remove --force " + args[1]) && 0);
-const code = plan.run.shift();
+process.env.CLEANUP_RUN = stub("run", `const code = plan.run.shift();
 writeFileSync(process.env.PLAN, JSON.stringify(plan));
 if (code === 4) process.exit(4);
-const wt = args[0] === "--worktree" ? args[1] : mkdtempSync("/tmp/cleanup-wt-");
-if (args[0] !== "--worktree") execSync("git worktree add -q --detach " + wt);
-console.log("worktree " + wt);
 if (code === 0) {
-  execSync("git checkout -qf --detach " + execSync("git rev-parse HEAD").toString().trim() + " && git clean -fdq", { cwd: wt });
+  const wt = mkdtempSync("/tmp/cleanup-wt-");
+  execSync("git worktree add -q --detach " + wt);
   writeFileSync(wt + "/a.cleanup-1.test.js", "test\\n");
   execSync("git add -A && git commit -qm fix", { cwd: wt });
   console.log("PASS " + execSync("git rev-parse HEAD", { cwd: wt }).toString());
+  execSync("git worktree remove --force " + wt);
 } else console.log(code === 3 ? "STOP on attempt 1\\nwiden the scope" : "FAIL after 3 attempts");
 process.exit(code);`);
 
@@ -111,7 +109,6 @@ const cases: [string, () => Promise<void>][] = [
     const r = done.items[0];
     assert(r.converged && r.passes === 2 && !r.capHit && !r.gaps.length && r.fixed.join() === "[ticket] a.js:1 Bug a", JSON.stringify(r));
     assert(sh("git log --format=%s").split("\n").join() === "Fold the cleanup tests into the suite,fix,init" && !sh("git status --porcelain"));
-    assert(sh("git worktree list").split("\n").length === 1, "the ticket worktree is cleaned");
   }],
   ["start runs the suite from the repo root, even from a subdirectory", async () => {
     setup([]);

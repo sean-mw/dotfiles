@@ -51,27 +51,15 @@ const real = (p: string): string => {
     return up === p ? p : resolve(real(up), basename(p));
   }
 };
-// A linked worktree of this repo, never the caller's own checkout.
-const linked = (dir: string) => {
-  const wt = real(resolve(dir));
-  const [, ...others] = git(".", "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9)));
-  if (!others.includes(wt) || wt === real(git(".", "rev-parse", "--show-toplevel").trim())) throw new Error(`${dir} isn't a disposable worktree of this repo.`);
-  return wt;
-};
 // The installed Claude Code, not the SDK's bundled copy.
 const claude = Bun.which("claude") ?? undefined;
 
 export async function main(args: string[]): Promise<number> {
-  if (args[0] === "--clean" && args.length === 2) {
-    git(".", "worktree", "remove", "--force", linked(args[1]));
-    return 0;
-  }
-  const reuse = args[0] === "--worktree" && args.length === 3;
-  if (!reuse && (args.length !== 1 || args[0].startsWith("--"))) {
-    console.error("usage: run.ts [--worktree DIR] TICKET\n       run.ts --clean DIR\nexits 0 PASS, 1 FAIL, 3 STOP, 4 crash");
+  if (args.length !== 1 || args[0].startsWith("--")) {
+    console.error("usage: run.ts TICKET\nexits 0 PASS, 1 FAIL, 3 STOP, 4 crash");
     return 2;
   }
-  const path = resolve(args.at(-1)!);
+  const path = resolve(args[0]);
   const [, head, body] = readFileSync(path, "utf8").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? [];
   if (head === undefined) throw new Error(`${path} has no front matter. See template.md.`);
   const title = body.match(/^# (.+)$/m)?.[1];
@@ -82,141 +70,141 @@ export async function main(args: string[]): Promise<number> {
   const patch = ticket.test && resolve(dirname(path), ticket.test);
   const base = git(".", "rev-parse", "--verify", `${ticket.base}^{commit}`).trim();
 
-  const wt = reuse ? linked(args[1]) : realpathSync(mkdtempSync(resolve(tmpdir(), "ticket-")));
-  if (!reuse) git(".", "worktree", "add", "-q", "--detach", wt, base);
-  // Reuse skips setup, so a worktree is only offered for reuse once setup has passed.
-  if (!reuse && ticket.setup) {
-    const r = sh(ticket.setup, wt);
-    if (!r.ok) {
-      git(".", "worktree", "remove", "--force", wt);
-      throw new Error(`setup failed:\n${r.out}`);
+  const wt = realpathSync(mkdtempSync(resolve(tmpdir(), "ticket-")));
+  git(".", "worktree", "add", "-q", "--detach", wt, base);
+  // A PASS commit outlives the worktree, since worktrees share the object store.
+  try {
+    if (ticket.setup) {
+      const r = sh(ticket.setup, wt);
+      if (!r.ok) throw new Error(`setup failed:\n${r.out}`);
     }
-  }
-  console.log(`worktree ${wt}`);
-  // No -x, so ignored dependency folders stay warm.
-  const reset = (ref: string) => {
-    git(wt, "checkout", "-qf", "--detach", ref);
-    git(wt, "clean", "-fdq");
-  };
-  const fresh = () => {
-    reset(base);
-    if (patch) git(wt, "apply", patch);
-  };
-  // Changes from base, untracked files included. -z, since otherwise core.quotePath quotes non-ASCII names.
-  const changed = () =>
-    [...git(wt, "diff", "--name-only", "-z", "--no-renames", base).split("\0"), ...git(wt, "ls-files", "-o", "--exclude-standard", "-z").split("\0")].filter(Boolean);
-  fresh();
-  const tests = new Set(changed());
-  // Resolved through symlinks on both sides, so a symlink in scope names its target.
-  const rel = (p: string) => relative(wt, real(resolve(wt, p)));
-  const scope = ticket.scope.map(rel);
-  const inScope = (f: string) => !f.startsWith("..") && scope.some((e) => f === e || f.startsWith(`${e}/`) || new Bun.Glob(e).match(f));
+    // No -x, so ignored dependency folders stay warm.
+    const reset = (ref: string) => {
+      git(wt, "checkout", "-qf", "--detach", ref);
+      git(wt, "clean", "-fdq");
+    };
+    const fresh = () => {
+      reset(base);
+      if (patch) git(wt, "apply", patch);
+    };
+    // Changes from base, untracked files included. -z, since otherwise core.quotePath quotes non-ASCII names.
+    const changed = () =>
+      [...git(wt, "diff", "--name-only", "-z", "--no-renames", base).split("\0"), ...git(wt, "ls-files", "-o", "--exclude-standard", "-z").split("\0")].filter(Boolean);
+    fresh();
+    const tests = new Set(changed());
+    // Resolved through symlinks on both sides, so a symlink in scope names its target.
+    const rel = (p: string) => relative(wt, real(resolve(wt, p)));
+    const scope = ticket.scope.map(rel);
+    const inScope = (f: string) => !f.startsWith("..") && scope.some((e) => f === e || f.startsWith(`${e}/`) || new Bun.Glob(e).match(f));
 
-  // Renders the transcript beside the ticket, adds the gate's reasons, and links it in runs:.
-  const record = (transcript: string, outcome: string, reasons: string[] = []) => {
-    const out = `${path.replace(/\.md$/, "")}.run-${ticket.runs.length + 1}.md`;
-    if (existsSync(transcript)) spawnSync("uvx", ["-q", "claude-code-log@1.8.0", transcript, "--depth", "tool", "--format", "md", "--compact", "--no-cache", "-o", out]);
-    if (!existsSync(out)) writeFileSync(out, `Transcript ${transcript || "path unknown"} not found.\n`);
-    if (reasons.length) appendFileSync(out, `\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
-    ticket.runs.push(`${out} (${outcome})`);
-    doc.set("runs", ticket.runs);
-    writeFileSync(path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`);
-  };
-  const gate = () => {
-    const tail = (out: string) => out.trimEnd().split("\n").slice(-20);
-    // The test proves the defect, so the commit must keep it as the patch wrote it.
-    if (patch && spawnSync("git", ["apply", "--check", "-R", patch], { cwd: wt }).status !== 0) return ["The test files differ from the test patch."];
-    const check = sh(ticket.check, wt);
-    if (!check.ok) return ["The check still fails:", ...tail(check.out)];
-    const suite = sh(ticket.suite, wt);
-    return suite.ok ? [] : ["The suite fails:", ...tail(suite.out)];
-  };
+    // Renders the transcript beside the ticket, adds the gate's reasons, and links it in runs:.
+    const record = (transcript: string, outcome: string, reasons: string[] = []) => {
+      const out = `${path.replace(/\.md$/, "")}.run-${ticket.runs.length + 1}.md`;
+      if (existsSync(transcript)) spawnSync("uvx", ["-q", "claude-code-log@1.8.0", transcript, "--depth", "tool", "--format", "md", "--compact", "--no-cache", "-o", out]);
+      if (!existsSync(out)) writeFileSync(out, `Transcript ${transcript || "path unknown"} not found.\n`);
+      if (reasons.length) appendFileSync(out, `\n## Rejected by the gate\n\n${reasons.join("\n")}\n`);
+      ticket.runs.push(`${out} (${outcome})`);
+      doc.set("runs", ticket.runs);
+      writeFileSync(path, `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`);
+    };
+    const gate = () => {
+      const tail = (out: string) => out.trimEnd().split("\n").slice(-20);
+      // The test proves the defect, so the commit must keep it as the patch wrote it.
+      if (patch && spawnSync("git", ["apply", "--check", "-R", patch], { cwd: wt }).status !== 0) return ["The test files differ from the test patch."];
+      const check = sh(ticket.check, wt);
+      if (!check.ok) return ["The check still fails:", ...tail(check.out)];
+      const suite = sh(ticket.suite, wt);
+      return suite.ok ? [] : ["The suite fails:", ...tail(suite.out)];
+    };
 
-  // A PreToolUse hook runs even for tools the project's settings allow.
-  const commands = new Set([ticket.check, ticket.suite, ...ticket.allow]);
-  const allowed = (tool: string, input: Record<string, unknown>) =>
-    // StructuredOutput is how the SDK returns the reply.
-    ["Read", "Grep", "Glob", "StructuredOutput"].includes(tool) ||
-    (["Edit", "Write"].includes(tool) && inScope(rel(String(input.file_path)))) ||
-    (tool === "Bash" && commands.has(String(input.command)));
-  let transcript = "";
-  const hook: HookCallback = async (i) => {
-    transcript = i.transcript_path;
-    if (i.hook_event_name !== "PreToolUse" || allowed(i.tool_name, i.tool_input as Record<string, unknown>)) return {};
-    const reason = "Outside the ticket: edit only files in scope, and run only the check, the suite and allowed commands.";
-    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
-  };
-  const agent = async () => {
-    transcript = "";
-    const abortController = new AbortController();
-    const timer = setTimeout(() => abortController.abort(), ticket.minutes * 60_000);
-    try {
-      for await (const m of query({
-        prompt: `${readFileSync(path, "utf8")}\n\n${RULES}`,
-        options: {
-          cwd: wt,
-          abortController,
-          permissionMode: "bypassPermissions",
-          allowDangerouslySkipPermissions: true,
-          // For the project's CLAUDE.md. Its allow rules can't get past the hook.
-          settingSources: ["project"],
-          pathToClaudeCodeExecutable: claude,
-          outputFormat: { type: "json_schema", schema: z.toJSONSchema(Reply, { target: "draft-7" }) },
-          hooks: { PreToolUse: [{ onFailure: "block", hooks: [hook] }] },
-        },
-      })) {
-        if (m.type === "result") {
-          if (m.subtype !== "success") throw new Error(`The agent failed: ${m.subtype}`);
-          return { transcript, reply: Reply.parse(m.structured_output) };
+    // A PreToolUse hook runs even for tools the project's settings allow.
+    const commands = new Set([ticket.check, ticket.suite, ...ticket.allow]);
+    const allowed = (tool: string, input: Record<string, unknown>) =>
+      // StructuredOutput is how the SDK returns the reply.
+      ["Read", "Grep", "Glob", "StructuredOutput"].includes(tool) ||
+      (["Edit", "Write"].includes(tool) && inScope(rel(String(input.file_path)))) ||
+      (tool === "Bash" && commands.has(String(input.command)));
+    let transcript = "";
+    const hook: HookCallback = async (i) => {
+      transcript = i.transcript_path;
+      if (i.hook_event_name !== "PreToolUse" || allowed(i.tool_name, i.tool_input as Record<string, unknown>)) return {};
+      const reason = "Outside the ticket: edit only files in scope, and run only the check, the suite and allowed commands.";
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+    };
+    const agent = async () => {
+      transcript = "";
+      const abortController = new AbortController();
+      const timer = setTimeout(() => abortController.abort(), ticket.minutes * 60_000);
+      try {
+        for await (const m of query({
+          prompt: `${readFileSync(path, "utf8")}\n\n${RULES}`,
+          options: {
+            cwd: wt,
+            abortController,
+            permissionMode: "bypassPermissions",
+            allowDangerouslySkipPermissions: true,
+            // For the project's CLAUDE.md. Its allow rules can't get past the hook.
+            settingSources: ["project"],
+            pathToClaudeCodeExecutable: claude,
+            outputFormat: { type: "json_schema", schema: z.toJSONSchema(Reply, { target: "draft-7" }) },
+            hooks: { PreToolUse: [{ onFailure: "block", hooks: [hook] }] },
+          },
+        })) {
+          if (m.type === "result") {
+            if (m.subtype !== "success") throw new Error(`The agent failed: ${m.subtype}`);
+            return { transcript, reply: Reply.parse(m.structured_output) };
+          }
         }
+        throw new Error("The agent ended without a result.");
+      } catch (e) {
+        if (abortController.signal.aborted) return { transcript, reply: undefined };
+        record(transcript, "error");
+        throw e;
+      } finally {
+        clearTimeout(timer);
       }
-      throw new Error("The agent ended without a result.");
-    } catch (e) {
-      if (abortController.signal.aborted) return { transcript, reply: undefined };
-      record(transcript, "error");
-      throw e;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+    };
 
-  let reasons: string[] = [];
-  let sha = "";
-  for (let n = 1; n <= TRIES; n++) {
-    if (n > 1) fresh();
-    const { transcript, reply } = await agent();
-    if (!reply) {
-      reasons = [`The agent ran out of time after ${ticket.minutes} minutes.`];
-      record(transcript, "timeout", reasons);
-      continue;
+    let reasons: string[] = [];
+    let sha = "";
+    for (let n = 1; n <= TRIES; n++) {
+      if (n > 1) fresh();
+      const { transcript, reply } = await agent();
+      if (!reply) {
+        reasons = [`The agent ran out of time after ${ticket.minutes} minutes.`];
+        record(transcript, "timeout", reasons);
+        continue;
+      }
+      // A stop is the agent following the ticket, so don't retry it.
+      if (reply.status === "stop") {
+        record(transcript, "stop");
+        console.log(`STOP on attempt ${n}\n${reply.summary}`);
+        return 3;
+      }
+      // The gate judges the commit alone, without what was written outside scope.
+      const files = changed().filter((f) => tests.has(f) || inScope(f));
+      reasons = ["Nothing in scope changed."];
+      // The test patch alone isn't an attempt.
+      if (!files.every((f) => tests.has(f))) {
+        git(wt, "add", "-A", "--", ...files);
+        // The gate is the verification, so the user's hooks and signing mustn't decide this commit.
+        git(wt, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", title);
+        sha = git(wt, "rev-parse", "HEAD").trim();
+        reset(sha);
+        reasons = gate();
+      }
+      if (!reasons.length) {
+        record(transcript, "pass");
+        console.log([`PASS ${sha}`, reply.summary, ...(reply.concerns ?? []).map((c) => `Concern: ${c}`)].join("\n"));
+        return 0;
+      }
+      record(transcript, "rejected", reasons);
     }
-    // A stop is the agent following the ticket, so don't retry it.
-    if (reply.status === "stop") {
-      record(transcript, "stop");
-      console.log(`STOP on attempt ${n}\n${reply.summary}`);
-      return 3;
-    }
-    // The gate judges the commit alone, without what was written outside scope.
-    const files = changed().filter((f) => tests.has(f) || inScope(f));
-    reasons = ["Nothing in scope changed."];
-    // The test patch alone isn't an attempt.
-    if (!files.every((f) => tests.has(f))) {
-      git(wt, "add", "-A", "--", ...files);
-      // The gate is the verification, so the user's hooks and signing mustn't decide this commit.
-      git(wt, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", title);
-      sha = git(wt, "rev-parse", "HEAD").trim();
-      reset(sha);
-      reasons = gate();
-    }
-    if (!reasons.length) {
-      record(transcript, "pass");
-      console.log([`PASS ${sha}`, reply.summary, ...(reply.concerns ?? []).map((c) => `Concern: ${c}`)].join("\n"));
-      return 0;
-    }
-    record(transcript, "rejected", reasons);
+    console.log(`FAIL after ${TRIES} attempts\n${reasons.join("\n")}`);
+    return 1;
+  } finally {
+    git(".", "worktree", "remove", "--force", wt);
   }
-  console.log(`FAIL after ${TRIES} attempts\n${reasons.join("\n")}`);
-  return 1;
 }
 
 if (import.meta.main)

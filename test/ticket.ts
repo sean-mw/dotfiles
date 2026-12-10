@@ -2,7 +2,7 @@
 // `bun test/ticket.ts`. Not `bun test`, which won't install pinned imports.
 import { mock } from "bun:test";
 import { execSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -26,7 +26,7 @@ Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_
 const sh = (cmd: string, cwd = ".") => execSync(cmd, { cwd, encoding: "utf8" }).trim();
 const fix = (wt: string) => writeFileSync(`${wt}/lib.js`, readFileSync(`${wt}/lib.js`, "utf8").replace(BUG, FIX));
 // Everything about the caller's checkout that run.ts must leave alone.
-const checkout = () => sh("git rev-parse HEAD && git ls-files -s && git status --porcelain --untracked-files=all && git diff");
+const checkout = () => sh("git rev-parse HEAD && git ls-files -s && git status --porcelain --untracked-files=all && git diff && git worktree list");
 let ticket = "";
 let before = "";
 const runs = () => [...readFileSync(ticket, "utf8").matchAll(/\((\w+)\)$/gm)].map((m) => m[1]);
@@ -60,14 +60,14 @@ function setup() {
   act = () => {};
   before = checkout();
 }
-// main(), with what it printed and the worktree it used.
+// main(), with what it printed.
 async function run(...args: string[]) {
   let out = "";
   const log = console.log;
   console.log = (...a: unknown[]) => void (out += a.join(" ") + "\n");
   try {
     const code = await main(args);
-    return { code, out, wt: out.match(/^worktree (.+)$/m)?.[1] ?? "" };
+    return { code, out };
   } catch (e) {
     throw Object.assign(e as Error, { out });
   } finally {
@@ -162,37 +162,6 @@ const tests: [string, () => Promise<void>][] = [
     status = "stop";
     assert((await run(ticket)).code === 3);
     assert(decisions.join() === "allow,allow,deny,deny,deny,deny", decisions.join());
-  }],
-  ["a reused worktree is cleaned but keeps ignored folders and skips setup", async () => {
-    setup();
-    status = "stop";
-    const { wt } = await run(ticket);
-    mkdirSync(`${wt}/deps`);
-    writeFileSync(`${wt}/deps/warm`, "x\n");
-    writeFileSync(`${wt}/stray.js`, "x\n");
-    appendFileSync(`${wt}/lib.js`, "// stray\n");
-    let seen = "";
-    act = ({ cwd }) => (seen = [existsSync(`${cwd}/deps/warm`), existsSync(`${cwd}/stray.js`), readFileSync(`${cwd}/lib.js`, "utf8").includes("stray")].join());
-    assert((await run("--worktree", wt, ticket)).wt === wt);
-    assert(seen === "true,false,false", seen);
-    assert(readFileSync(resolve(ticket, "../setup.log"), "utf8") === "x\n", "setup ran once");
-  }],
-  ["a failed setup removes its worktree and offers none for reuse", async () => {
-    setup();
-    edit(/^setup: .*$/m, "setup: exit 1");
-    const { out } = await run(ticket).catch((e) => e);
-    assert(!out.includes("worktree") && calls === 0 && sh("git worktree list").split("\n").length === 1, out);
-  }],
-  ["--worktree refuses the caller's own checkout", async () => {
-    setup();
-    assert(await throws(run("--worktree", ".", ticket)) && calls === 0);
-  }],
-  ["--clean removes the worktree", async () => {
-    setup();
-    status = "stop";
-    const { wt } = await run(ticket);
-    assert((await run("--clean", wt)).code === 0);
-    assert(!existsSync(wt) && !sh("git worktree list").includes(wt));
   }],
   ["a test that doesn't apply fails before the agent runs", async () => {
     setup();

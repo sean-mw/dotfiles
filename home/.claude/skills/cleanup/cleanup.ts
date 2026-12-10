@@ -65,7 +65,7 @@ type State = {
   dir: string; tier: string; cap: number; base?: string; setup?: string; suite: string;
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
   need: { kind: Kind; items: unknown[] } | null;
-  tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[]; wt?: string;
+  tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[];
   focus?: string; reviewers?: string;
   fixed: string[]; escalations: string[]; known: { at: string; text: string }[]; gaps: string[];
 };
@@ -157,15 +157,8 @@ function step(s: State) {
     if (lines.length) writeFileSync(logPath, `${[...lines.slice(0, -1), JSON.stringify({ ...JSON.parse(lines.at(-1)!), skipped })].join("\n")}\n`);
   } else if (s.phase === "tickets") {
     const t = s.tickets.find((t) => !t.done);
-    if (!t) {
-      if (s.wt) {
-        const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", ["--clean", s.wt]);
-        if (r.code) gap(s, `run.ts --clean ${s.wt}`, r);
-      }
-      return Object.assign(s, { phase: "triage", wt: undefined });
-    }
-    const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", s.wt ? ["--worktree", s.wt, t.path] : [t.path]);
-    s.wt ??= /^worktree (.+)$/m.exec(r.out)?.[1];
+    if (!t) return Object.assign(s, { phase: "triage" });
+    const r = child("CLEANUP_RUN", "../../lib/ticket/run.ts", [t.path]);
     const sha = /^PASS (\w+)$/m.exec(r.out)?.[1];
     if (r.code === 0 && sha) s.need = { kind: "fit", items: [{ ticket: t.path, sha, report: r.out, diff: git("show", sha) }] };
     else if (r.code === 3 && t.revisions >= MAX_REVISIONS) (t.done = true), escalate(s, `${t.where} ${t.title}: stopped again after ${MAX_REVISIONS} revisions. ${r.out.replace(/\s+/g, " ").trim()}`);
