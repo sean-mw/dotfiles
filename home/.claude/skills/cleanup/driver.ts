@@ -1,5 +1,5 @@
 // The driver's glue: the only place the modules meet. See DESIGN.md, Glue.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
 
@@ -203,6 +203,7 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
 export async function drive(dir: string, live: Omit<Deps, "author">, input: { start: Options } | { answer: unknown } | {}): Promise<Need> {
   const path = resolve(dir, "state.json");
   if ("start" in input === existsSync(path)) throw new Rejected("start needs a new DIR, and next and answer an existing one.");
+  if ("start" in input) mkdirSync(dir, { recursive: true });
   const s: State = "start" in input ? { opts: input.start, journal: [] } : JSON.parse(readFileSync(path, "utf8"));
   const need = await resume(s, live, "answer" in input ? input.answer : undefined);
   writeFileSync(`${path}.tmp`, JSON.stringify(s));
