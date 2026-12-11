@@ -116,9 +116,10 @@ await run([
     const r = await go({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")], sub: true });
     assert(r.needs.join() === "start,plan,fit,each pass" && r.converged, r.needs.join());
   }],
-  ["a run pauses at each need and resumes from state.json without redoing a call", async () => {
+  ["a run pauses at each need and resumes from state.json without redoing a call, outside the repo", async () => {
     repo();
     const deps = live({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")] });
+    await throws(() => drive(".cleanup-run", deps, { start: options() }), Rejected); // its state.json would get committed
     const dir = resolve(tmp("run"), "new"); // start makes DIR
     const kinds: string[] = [];
     const step = async (input: object) => kinds.push((await drive(dir, deps, input)).kind);
