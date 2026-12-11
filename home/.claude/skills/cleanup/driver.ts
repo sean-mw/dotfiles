@@ -137,7 +137,7 @@ const checkFit = (result: TicketResult) => (a: Fit) => (a.action === "accept" &&
 // A root group's tests concatenate, since each adds distinct files.
 const toTicket = (g: Group, items: Proven[], o: Options, base: string): Ticket => ({
   title: (g.action === "root" ? g.reason : items[0].summary).trim().split(/\n|(?<=\.)\s/)[0],
-  task: g.action === "root" ? g.reason : items[0].fix,
+  task: [...(g.action === "root" ? [g.reason] : []), ...items.map((p) => `${where(p)} ${p.summary} Fix: ${p.fix}`)].join("\n"),
   scope: [...new Set(items.map((p) => p.file))],
   deny: o.protected,
   check: items.map((p) => `(${p.check})`).join(" && "),
