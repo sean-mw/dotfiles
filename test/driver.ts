@@ -26,11 +26,11 @@ function author(answer: (need: any) => unknown, needs: string[]) {
     if (need.kind === "plan") return { groups: need.items.map((_, i) => ({ action: "ticket", ids: [i], reason: "worth it" })) };
     if (need.kind === "fit") return { action: "accept", reason: "fits" };
     if (need.kind === "triage") return { items: [] };
-    if (need.kind === "step" && need.step.name === FOLD) sh("for f in $(git ls-files | grep cleanup-); do git mv $f $(echo $f | sed 's/.cleanup-[0-9]*//'); done");
+    if (need.kind === "step" && need.step.name === FOLD) sh("cd $(git rev-parse --show-toplevel) && for f in $(git ls-files | grep cleanup-); do git mv $f $(echo $f | sed 's/.cleanup-[0-9]*//'); done");
     return {};
   };
 }
-type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown };
+type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown; sub?: boolean };
 function live(s: Script) {
   const sb = fakeSandbox();
   return { git: (...a: string[]) => sb.git(".", ...a), sh: (c: string) => sb.sh(c, "."), review: fakeReview(s.said), runTicket: fakeTicket(s.agent ?? []) };
@@ -39,6 +39,7 @@ const options = (o: Partial<Options> = {}): Options =>
   ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
 async function go(s: Script) {
   repo();
+  if (s.sub) sh("mkdir sub && touch sub/x && git add -A && git commit -qm sub"), process.chdir("sub");
   const needs: string[] = [];
   const deps = live(s);
   const report: Report = await cleanup(options(s.opts), { ...deps, author: author(s.answer ?? (() => undefined), needs) });
@@ -97,21 +98,27 @@ await run([
     await rejects({ said: [{ unproven: [unproven(0)] }], opts: { suite: "test ! -e b.txt.bak" }, answer: (n) => (n.kind === "triage" ? (sh("touch b.txt.bak"), { items: [{ id: 0, action: "fix", reason: "b" }] }) : undefined) });
     await rejects({ said: [{ unproven: [unproven(0)] }], answer: (n) => (n.kind === "triage" ? { items: [{ id: 0, action: "fix", reason: "b" }] } : undefined) });
   }],
-  ["a finding that needs a protected path escalates, and no edit to one is committed", async () => {
+  ["a finding that needs a protected path escalates, and no edit to one, even a rename, is committed", async () => {
     const r = await go({ said: [{ proven: [claim(1)] }, {}], opts: { protected: ["a.txt"] } });
     assert(!r.runTicket.calls.length && r.escalations[0].includes("protected") && r.converged, JSON.stringify(r));
-    const fixIt = (n: Need) => (n.kind === "triage" ? (sh("echo x > b.txt"), { items: [{ id: 0, action: "fix", reason: "b" }] }) : undefined);
-    await rejects({ said: [{ unproven: [unproven(0)] }], opts: { protected: ["b.txt"] }, answer: fixIt });
+    for (const edit of ["echo x > b.txt", "git mv b.txt z.txt"]) {
+      const fixIt = (n: Need) => (n.kind === "triage" ? (sh(edit), { items: [{ id: 0, action: "fix", reason: "b" }] }) : undefined);
+      await rejects({ said: [{ unproven: [unproven(0)] }], opts: { protected: ["b.txt"] }, answer: fixIt });
+    }
   }],
   ["steps run at start and each pass, and a step that fails verify is rejected", async () => {
     const r = await go({ said: [{ proven: [claim(1)] }, { proven: [claim(2, "b.txt")] }, {}], agent: [fix("a.txt"), fix("b.txt")] });
     assert(r.needs.join() === "start,plan,fit,each pass,plan,fit,each pass", r.needs.join());
     await rejects({ said: [{ proven: [claim(1)] }], agent: [fix("a.txt")], answer: (n) => (n.kind === "step" ? {} : undefined) });
   }],
+  ["a run started in a subdirectory still folds tests added at the root", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")], sub: true });
+    assert(r.needs.join() === "start,plan,fit,each pass" && r.converged, r.needs.join());
+  }],
   ["a run pauses at each need and resumes from state.json without redoing a call", async () => {
     repo();
     const deps = live({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")] });
-    const dir = tmp("run");
+    const dir = resolve(tmp("run"), "new"); // start makes DIR
     const kinds: string[] = [];
     const step = async (input: object) => kinds.push((await drive(dir, deps, input)).kind);
     await step({ start: options() });
