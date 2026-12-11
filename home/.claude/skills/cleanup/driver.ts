@@ -16,10 +16,10 @@ export const cleanup: Cleanup = async (o, d) => {
     if (why) throw new Rejected(why);
     return a;
   };
-  // Every changed path from the repo root, whatever the cwd. --no-renames keeps a moved file's old path.
+  // --no-renames keeps a moved file's old path.
   const changed = () => [
     ...git("diff", "-z", "--name-only", "--no-renames", "HEAD").split("\0"),
-    ...git("ls-files", "-z", "-o", "--exclude-standard", "--full-name", ":/").split("\0"),
+    ...git("ls-files", "-z", "-o", "--exclude-standard").split("\0"),
   ].filter(Boolean);
   // Commits the author's edits. Rejects before any change, so the need stays pending.
   const commit = (message: string) => {

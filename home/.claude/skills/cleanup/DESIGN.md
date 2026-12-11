@@ -280,6 +280,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 30. A seeded-bug eval guards review's prompts and reviewer count. It shows whether bugs that matter get fixed and trivial ones dropped.
 31. Escapes are logged to log.jsonl. A problem found later in already-reviewed code is direct evidence that review missed it.
 32. The driver pauses by journal replay. state.json records every result the glue got from git, sh, review, runTicket and the author, and each CLI call replays the glue from the top. The glue stays straight-line code, at the cost of having to stay deterministic.
+33. The driver's git and sh always run at the repo root. Handling a run started in a subdirectory added paths to get wrong and bought nothing.
 
 ## 6. Considered and rejected
 

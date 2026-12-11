@@ -26,11 +26,11 @@ function author(answer: (need: any) => unknown, needs: string[]) {
     if (need.kind === "plan") return { groups: need.items.map((_, i) => ({ action: "ticket", ids: [i], reason: "worth it" })) };
     if (need.kind === "fit") return { action: "accept", reason: "fits" };
     if (need.kind === "triage") return { items: [] };
-    if (need.kind === "step" && need.step.name === FOLD) sh("cd $(git rev-parse --show-toplevel) && for f in $(git ls-files | grep cleanup-); do git mv $f $(echo $f | sed 's/.cleanup-[0-9]*//'); done");
+    if (need.kind === "step" && need.step.name === FOLD) sh("for f in $(git ls-files | grep cleanup-); do git mv $f $(echo $f | sed 's/.cleanup-[0-9]*//'); done");
     return {};
   };
 }
-type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown; sub?: boolean };
+type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown };
 function live(s: Script) {
   const sb = fakeSandbox();
   return { git: (...a: string[]) => sb.git(".", ...a), sh: (c: string) => sb.sh(c, "."), review: fakeReview(s.said), runTicket: fakeTicket(s.agent ?? []) };
@@ -39,7 +39,6 @@ const options = (o: Partial<Options> = {}): Options =>
   ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
 async function go(s: Script) {
   repo();
-  if (s.sub) sh("mkdir sub && touch sub/x && git add -A && git commit -qm sub"), process.chdir("sub");
   const needs: string[] = [];
   const deps = live(s);
   const report: Report = await cleanup(options(s.opts), { ...deps, author: author(s.answer ?? (() => undefined), needs) });
@@ -111,10 +110,6 @@ await run([
     const r = await go({ said: [{ proven: [claim(1)] }, { proven: [claim(2, "b.txt")] }, {}], agent: [fix("a.txt"), fix("b.txt")] });
     assert(r.needs.join() === "start,plan,fit,each pass,plan,fit,each pass", r.needs.join());
     await rejects({ said: [{ proven: [claim(1)] }], agent: [fix("a.txt")], answer: (n) => (n.kind === "step" ? {} : undefined) });
-  }],
-  ["a run started in a subdirectory still folds tests added at the root", async () => {
-    const r = await go({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")], sub: true });
-    assert(r.needs.join() === "start,plan,fit,each pass" && r.converged, r.needs.join());
   }],
   ["a run pauses at each need and resumes from state.json without redoing a call, outside the repo", async () => {
     repo();

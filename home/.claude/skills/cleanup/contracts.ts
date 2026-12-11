@@ -61,7 +61,7 @@ export type Unproven = Problem & { reason: string; preexisting?: boolean }; // i
 export type Review = (opts: { tier: Tier; known: Known[]; base: Commit; log: Path }) => Promise<{ proven: Proven[]; unproven: Unproven[] }>;
 
 // ── Driver ── cleanup/driver.ts (what the author agent sees)
-export type Git = (...args: string[]) => string; // in the caller's checkout
+export type Git = (...args: string[]) => string; // at the repo root
 export type AuthorStep = {
   name: string; // also the commit subject
   when: "start" | "each pass";
@@ -71,10 +71,9 @@ export type AuthorStep = {
 };
 /** f is one of paths, or inside one of them. */
 export const under = (f: Path, paths: Path[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
-// From the repo root, since the run may start in a subdirectory.
 const marked = (git: Git) => {
-  const gone = new Set(git("ls-files", "-z", "-d", "--full-name", ":/").split("\0"));
-  return git("ls-files", "-z", "-co", "--exclude-standard", "--full-name", ":/").split("\0").filter((f) => MARKED.test(f) && !gone.has(f));
+  const gone = new Set(git("ls-files", "-z", "-d").split("\0"));
+  return git("ls-files", "-z", "-co", "--exclude-standard").split("\0").filter((f) => MARKED.test(f) && !gone.has(f));
 };
 export const STEPS: AuthorStep[] = [
   { name: "Simplify the branch", when: "start", instructions: SIMPLIFY },
@@ -119,7 +118,7 @@ export type Options = {
 };
 export type Deps = {
   git: Git;
-  sh: (cmd: Command) => { ok: boolean; out: string }; // in the caller's checkout
+  sh: (cmd: Command) => { ok: boolean; out: string }; // at the repo root
   review: Review;
   runTicket: RunTicket;
   author: <N extends Need>(need: N) => Promise<Answer<N>>;
