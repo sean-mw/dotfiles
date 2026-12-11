@@ -1,6 +1,6 @@
 // The four modules' contracts. Promises are for readers. Contract tests in
 // test/contracts.ts decide what each one means. See DESIGN.md section 3.
-import type { z } from "zod@4.6.7";
+import { z } from "zod@4.6.7";
 import { FOLD, SIMPLIFY } from "./prompts.ts";
 
 export type Path = string;
@@ -88,9 +88,17 @@ export const STEPS: AuthorStep[] = [
     },
   },
 ];
-// ticket: proven findings with one cause, fixed in one ticket. fix: unproven findings the author fixes in the tree.
-export type Group = { action: "ticket" | "fix" | "drop" | "escalate"; ids: number[]; reason: string }; // ids index the sort's items
-export type Fit = { action: "accept" | "retry" | "drop" | "escalate"; reason: string; scope?: Path[] }; // scope: retry only, deny still applies
+// The shape each answer must have. driver.ts checks it where an answer enters, so the glue can trust the types.
+export const ANSWER = {
+  // ticket: proven findings with one cause, fixed in one ticket. fix: unproven findings the author fixes in the tree.
+  // ids index the sort's items.
+  sort: z.object({ groups: z.array(z.object({ action: z.enum(["ticket", "fix", "drop", "escalate"]), ids: z.array(z.number().int().nonnegative()), reason: z.string() })) }),
+  // scope: retry only, deny still applies
+  fit: z.object({ action: z.enum(["accept", "retry", "drop", "escalate"]), reason: z.string(), scope: z.array(z.string()).optional() }),
+  step: z.object({}),
+};
+export type Group = z.infer<typeof ANSWER.sort>["groups"][number];
+export type Fit = z.infer<typeof ANSWER.fit>;
 export type Report = {
   converged: boolean;
   fixed: string[];

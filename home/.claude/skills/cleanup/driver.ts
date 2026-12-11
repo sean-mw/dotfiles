@@ -1,7 +1,8 @@
 // The driver's glue: the only place the modules meet. See DESIGN.md, Glue.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Unproven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
+import { z } from "zod@4.6.7";
+import { ANSWER, type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Unproven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
 
 export class Rejected extends Error {}
 
@@ -186,9 +187,10 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
   const author = async (need: Need) => {
     if (i < journal.length) return replay();
     if (answer === undefined) throw new Pause(need);
-    const a = answer;
+    const shape = ANSWER[need.kind as keyof typeof ANSWER].safeParse(answer);
+    if (!shape.success) throw new Rejected(z.prettifyError(shape.error));
     answer = undefined;
-    return record(a);
+    return record(shape.data);
   };
   let need: Need;
   try {

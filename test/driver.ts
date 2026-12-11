@@ -146,4 +146,14 @@ await run([
     assert(kinds.join() === "step,sort,sort,fit,step,done", kinds.join());
     assert(deps.review.calls.length === 2 && deps.runTicket.calls.length === 1 && sh("git log --format=%s").split("\n").length === 3);
   }],
+  ["a malformed answer is rejected and saves nothing", async () => {
+    repo();
+    const deps = live({ said: [{ proven: [claim(1)] }] });
+    const dir = resolve(tmp("run"), "new");
+    await drive(dir, deps, { start: options() });
+    await drive(dir, deps, { answer: {} });
+    const state = readFileSync(resolve(dir, "state.json"), "utf8");
+    await throws(() => drive(dir, deps, { answer: { groups: [{ action: "ticket", ids: ["0"], reason: "r" }] } }), Rejected);
+    assert(readFileSync(resolve(dir, "state.json"), "utf8") === state, "a rejected answer changed state.json");
+  }],
 ]);

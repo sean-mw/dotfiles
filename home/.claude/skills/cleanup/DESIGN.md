@@ -144,6 +144,8 @@ function review(opts: { tier: Tier, known: Known[], base: Commit }):
 //                        [--tier normal|high] [--passes N]
 //   cleanup.ts next DIR           prints the pending Need (safe to repeat)
 //   cleanup.ts answer DIR <json>  exit 0 next Need, 1 answer rejected
+//   answer checks the json's shape first. A bad one prints what's wrong
+//   and saves nothing, so the glue can trust the types.
 type AuthorStep = {
   name: string
   when: "start" | "each pass"
@@ -298,6 +300,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 35. A ticket's commit subject names the fix, not the bug. A one-finding ticket takes the first sentence of its fix, and a shared-cause ticket the first sentence of its reason.
 36. Escalated findings go to review as known. Without it, each pass raised them again and the report listed them several times.
 37. A crashed ticket escalates as well as being a gap. Its finding still needs an end, and the human is the only one left to decide it.
+38. An answer's shape is checked where it enters the driver, against zod schemas in contracts.ts that the answer types derive from. The glue then trusts types and checks only meaning, such as every id in one group.
 
 ## 6. Considered and rejected
 
