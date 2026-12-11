@@ -111,8 +111,8 @@ export type Report = {
 export type Need =
   | { kind: "sort"; items: (Proven | Unproven)[] }
   | { kind: "fit"; ticket: Ticket; result: TicketResult }
-  | { kind: "step"; step: AuthorStep }
-  | { kind: "done"; report: Report };
+  | { kind: "step"; step: AuthorStep; base: Commit } // base: what simplify reads the diff from
+  | { kind: "done"; report: Report; base: Commit }; // base: what the size check reads the diff from
 export type Answer<N extends Need> = { sort: { groups: Group[] }; fit: Fit; step: {}; done: never }[N["kind"]];
 export type Options = {
   suite: Command;

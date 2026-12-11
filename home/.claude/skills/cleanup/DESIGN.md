@@ -156,8 +156,8 @@ const STEPS: AuthorStep[] = [simplify /* start */, fold /* each pass */]
 type Need =
   | { kind: "sort",   items: (Proven | Unproven)[], answer: { groups: Group[] } }
   | { kind: "fit",    result: TicketResult, answer: Fit }
-  | { kind: "step",   step: AuthorStep }
-  | { kind: "done",   report: Report }
+  | { kind: "step",   step: AuthorStep, base: Commit }
+  | { kind: "done",   report: Report, base: Commit }  // escalates a split if the diff since base is too big or mixed
 type Fit = { action: "accept" | "retry" | "drop" | "escalate", reason: string,
              scope?: Path[] }   // retry only: wider scope, deny still applies
 // Each item is in exactly one group. ticket takes only proven items, fix only unproven.
@@ -226,7 +226,7 @@ async function cleanup(o: { suite: Command, tier: Tier, passes: number,
 }
 
 async function runStep(s: AuthorStep) {
-  await author({ kind: "step", step: s })
+  await author({ kind: "step", step: s, base: o.base })
   const why = s.verify?.(dir)
   if (why) return reject(why)                 // the need stays pending
   mustPass(o.suite); commitIfChanged(s.name)
@@ -301,6 +301,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 36. Escalated findings go to review as known. Without it, each pass raised them again and the report listed them several times.
 37. A crashed ticket escalates as well as being a gap. Its finding still needs an end, and the human is the only one left to decide it.
 38. An answer's shape is checked where it enters the driver, against zod schemas in contracts.ts that the answer types derive from. The glue then trusts types and checks only meaning, such as every id in one group.
+39. Simplify and the final size check read the diff since base, not since the default branch. A run at one handoff then judges only that handoff's change.
 
 ## 6. Considered and rejected
 

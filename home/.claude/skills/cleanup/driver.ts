@@ -37,7 +37,7 @@ export const cleanup: Cleanup = async (o, d) => {
   };
   const runStep = async (s: (typeof STEPS)[number]) => {
     if (s.needed && !s.needed(git)) return;
-    await ask({ kind: "step", step: s }, () => s.verify?.(git) ?? null);
+    await ask({ kind: "step", step: s, base: o.base }, () => s.verify?.(git) ?? null);
     commit(s.name);
   };
   const run = async (t: Ticket): Promise<TicketResult | null> => {
@@ -194,7 +194,7 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
   };
   let need: Need;
   try {
-    need = { kind: "done", report: await cleanup(s.opts, { git: wrap(live.git), sh: wrap(live.sh), review: wrap(live.review), runTicket: wrap(live.runTicket), author: author as Deps["author"] }) };
+    need = { kind: "done", base: s.opts.base, report: await cleanup(s.opts, { git: wrap(live.git), sh: wrap(live.sh), review: wrap(live.review), runTicket: wrap(live.runTicket), author: author as Deps["author"] }) };
   } catch (e) {
     if (!(e instanceof Pause)) throw e; // the journal isn't saved, so a rejected answer leaves no trace
     need = e.need;
