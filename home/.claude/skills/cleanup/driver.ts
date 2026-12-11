@@ -8,7 +8,10 @@ export class Rejected extends Error {}
 export const cleanup: Cleanup = async (o, d) => {
   const { git } = d;
   const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [];
-  const drop = (text: string) => known.push({ id: `K${known.length + 1}`, text });
+  const remember = (text: string) => known.push({ id: `K${known.length + 1}`, text });
+  const drop = (what: string, why: string) => remember(`${what} Dropped: ${why}`);
+  // Escalations are known too, so later passes don't raise them again without new evidence.
+  const escalate = (what: string, why: string) => (escalations.push(`${what}: ${why}`), remember(`${what} Escalated: ${why}`));
   const isProtected = (f: string) => under(f, o.protected);
   const ask = async <N extends Need>(need: N, check?: (a: Answer<N>) => string | null) => {
     const a = await d.author(need);
@@ -40,6 +43,7 @@ export const cleanup: Cleanup = async (o, d) => {
     try {
       return await d.runTicket(t);
     } catch (e) {
+      escalate(t.title, `its ticket crashed: ${msg(e)}`);
       return gaps.push(`ticket "${t.title}" crashed: ${msg(e)}`), null;
     }
   };
@@ -69,7 +73,8 @@ export const cleanup: Cleanup = async (o, d) => {
     reviewed = before;
 
     // 1. Sort: each finding gets one action. The author's own fixes commit before any ticket runs.
-    const items: Finding[] = [...found.proven, ...found.unproven];
+    const reopened = <F extends Finding>(p: F): F => (p.reopens ? { ...p, reopens: { ...p.reopens, known: known.find((k) => k.id === p.reopens?.id)?.text } } : p);
+    const items: Finding[] = [...found.proven, ...found.unproven].map(reopened);
     const { groups } = items.length ? await ask({ kind: "sort", items }, (a) => checkSort(a.groups, items)) : { groups: [] };
     const fixes = groups.filter((g) => g.action === "fix");
     if (!fixes.length !== !changed().length) throw new Rejected("Edit the tree exactly when a group is fix.");
@@ -78,8 +83,8 @@ export const cleanup: Cleanup = async (o, d) => {
       if (g.action === "ticket") continue;
       if (g.action === "fix") fixed.push(g.reason);
       for (const p of g.ids.map((i) => items[i])) {
-        if (g.action === "drop") drop(`${where(p)} ${p.summary} Dropped: ${g.reason}`);
-        else if (g.action === "escalate") escalations.push(`${where(p)} ${p.summary} ${g.reason}`);
+        if (g.action === "drop") drop(`${where(p)} ${p.summary}`, g.reason);
+        else if (g.action === "escalate") escalate(`${where(p)} ${p.summary}`, g.reason);
       }
     }
 
@@ -87,7 +92,7 @@ export const cleanup: Cleanup = async (o, d) => {
     for (const g of groups.filter((g) => g.action === "ticket")) {
       let ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
       if (ticket.scope.every(isProtected)) {
-        escalations.push(`${ticket.title}: the fix needs protected ${ticket.scope.join(", ")}`);
+        escalate(ticket.title, `the fix needs protected ${ticket.scope.join(", ")}`);
         continue;
       }
       let a = await attempt(ticket);
@@ -106,8 +111,8 @@ export const cleanup: Cleanup = async (o, d) => {
           git("cherry-pick", "--abort");
           gaps.push(`cherry-pick of "${ticket.title}" failed: ${msg(e)}`);
         }
-      } else if (fit.action === "escalate") escalations.push(`${ticket.title}: ${fit.reason}`);
-      else drop(`${ticket.title} Dropped at fit: ${fit.reason}`);
+      } else if (fit.action === "escalate") escalate(ticket.title, fit.reason);
+      else drop(ticket.title, `at fit, ${fit.reason}`);
     }
 
     // 3. Per-pass steps, such as fold.

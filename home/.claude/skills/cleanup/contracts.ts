@@ -53,7 +53,7 @@ export type Problem = {
   file: Path;
   line?: number;
   summary: string;
-  reopens?: { id: string; evidence: string }; // a Known item, with what's new
+  reopens?: { id: string; evidence: string; known?: string }; // a Known item, with what's new. The driver fills known with its text.
 };
 export type Proven = Problem & { fix: string; check: Command; test: Patch };
 export type Unproven = Problem & { reason: string; preexisting?: boolean }; // includes design notes
@@ -96,7 +96,7 @@ export type Report = {
   fixed: string[];
   unreviewed: string[]; // commits no later pass reviewed: "look at it yourself"
   escalations: string[];
-  known: Known[]; // every drop, for known.md
+  known: Known[]; // every drop and escalation, for known.md
   passes: number;
   gaps: string[];
 };
@@ -122,5 +122,5 @@ export type Deps = {
   runTicket: RunTicket;
   author: <N extends Need>(need: N) => Promise<Answer<N>>;
 };
-/** Every commit cleanup makes passed the suite. Every problem ends fixed, dropped (in known) or escalated, and every escalation is listed. A ticket retries at most once. No commit cleanup makes edits a protected path. converged is true only if the last pass changed nothing and nothing crashed. unreviewed lists every commit cleanup made that no later review saw. A bad answer throws Rejected before any change, so its need stays pending. */
+/** Every commit cleanup makes passed the suite. Every problem ends fixed, dropped or escalated. Every escalation is listed, and drops and escalations are known. A crashed ticket is escalated. A ticket retries at most once. No commit cleanup makes edits a protected path. converged is true only if the last pass changed nothing and nothing crashed. unreviewed lists every commit cleanup made that no later review saw. A bad answer throws Rejected before any change, so its need stays pending. */
 export type Cleanup = (o: Options, d: Deps) => Promise<Report>;

@@ -55,11 +55,25 @@ await run([
     const r = await go({ said: [{ proven: [claim(1)] }], agent: [fix("a.txt")], opts: { passes: 1 } });
     assert(!r.converged && r.passes === 1 && r.unreviewed.join() === `${FOLD},fix a.txt`, JSON.stringify(r));
   }],
-  ["a crash is a gap, not converged, and a review crash leaves the earlier pass unreviewed", async () => {
+  ["a review crash leaves the earlier pass unreviewed", async () => {
     const r = await go({ said: [{ proven: [claim(1)] }, new Error("died")], agent: [fix("a.txt")] });
     assert(!r.converged && r.gaps.length === 1 && r.gaps[0].includes("died") && r.unreviewed.length === 2, JSON.stringify(r));
+  }],
+  ["a crashed ticket is escalated and the run doesn't converge", async () => {
     const t = await go({ said: [{ proven: [claim(1)] }], agent: [new Error("agent died")] });
-    assert(!t.converged && t.gaps.length === 1 && t.passes === 1, JSON.stringify(t));
+    assert(!t.converged && t.gaps.length === 1 && t.passes === 1 && t.escalations[0].includes("agent died"), JSON.stringify(t));
+  }],
+  ["an escalated finding goes to review as known", async () => {
+    const groups = [{ action: "ticket", ids: [0], reason: "r" }, { action: "escalate", ids: [1], reason: "needs you" }];
+    const r = await go({ said: [{ proven: [claim(1)], unproven: [unproven(0)] }, {}], agent: [fix("a.txt")], answer: (n) => (n.kind === "sort" ? { groups } : undefined) });
+    assert(r.review.calls[1].known.map((k) => k.text).join() === "b.txt:1 note 0 Escalated: needs you", JSON.stringify(r.review.calls[1]));
+  }],
+  ["a reopened item reaches sort with the text it was judged by", async () => {
+    const sorts: Need[] = [];
+    const again = { ...unproven(1), reopens: { id: "K1", evidence: "worse than judged" } };
+    await go({ said: [{ proven: [claim(1)], unproven: [unproven(0)] }, { unproven: [again] }], agent: [fix("a.txt")], answer: (n) => void (n.kind === "sort" && sorts.push(n)) });
+    const [item] = sorts[1].kind === "sort" ? sorts[1].items : [];
+    assert(item.reopens?.known === "b.txt:1 note 0 Dropped: worth it", JSON.stringify(item));
   }],
   ["sort: findings that share a cause become one ticket with all their tests", async () => {
     const groups = [{ action: "ticket", ids: [1, 0], reason: "Fix the shared cause. Both come from it." }, { action: "drop", ids: [2], reason: "rare" }];
@@ -80,11 +94,11 @@ await run([
     const r = await go({ said: [{ proven: [claim(1)] }], agent: [fix("b.txt"), fix("b.txt")], opts: { protected: ["c.txt"] }, answer });
     const [, again] = r.runTicket.calls;
     assert(r.runTicket.calls.length === 2 && again.task.includes("wrong layer") && again.scope.join() === "a.txt,b.txt" && again.deny?.join() === "c.txt", JSON.stringify(again));
-    assert(r.known[0].text.includes("Dropped at fit") && !r.escalations.length && !r.fixed.length, JSON.stringify(r));
+    assert(r.known[0].text.includes("Dropped: at fit") && !r.escalations.length && !r.fixed.length, JSON.stringify(r));
   }],
   ["fit: a stop can't be accepted, and a second retry escalates it", async () => {
     const r = await go({ said: [{ proven: [claim(1)] }], agent: [{ stop: "p" }, { stop: "p" }], answer: (n) => (n.kind === "fit" ? { action: "retry", reason: "try b" } : undefined) });
-    assert(r.escalations.length === 1 && !r.known.length, JSON.stringify(r));
+    assert(r.escalations.length === 1 && r.known[0].text.includes("Escalated"), JSON.stringify(r));
     await rejects({ said: [{ proven: [claim(1)] }], agent: [{ stop: "p" }] });
   }],
   ["sort: the author's fix commits only on a green suite", async () => {
@@ -95,7 +109,7 @@ await run([
     };
     const r = await go({ said: [{ unproven: [unproven(0), unproven(1), unproven(2)] }, {}], answer });
     assert(r.log[0] === "b.txt:1 tidy" && r.fixed.join() === "b.txt:1 tidy" && r.escalations.length === 1, JSON.stringify(r));
-    assert(r.known.length === 1 && r.known[0].text.startsWith("b.txt:1 note 2") && r.converged, JSON.stringify(r.known));
+    assert(r.known.length === 2 && r.known[1].text.startsWith("b.txt:1 note 2") && r.converged, JSON.stringify(r.known));
     await rejects({ said: [{ unproven: [unproven(0)] }], opts: { suite: "test ! -e b.txt.bak" }, answer: (n) => (n.kind === "sort" ? (sh("touch b.txt.bak"), { groups: [{ action: "fix", ids: [0], reason: "b" }] }) : undefined) });
     await rejects({ said: [{ unproven: [unproven(0)] }], answer: (n) => (n.kind === "sort" ? { groups: [{ action: "fix", ids: [0], reason: "b" }] } : undefined) });
   }],

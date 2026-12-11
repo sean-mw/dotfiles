@@ -62,8 +62,8 @@ Judged against the merge-base with the default branch, not the run's base. They 
 
 ### known.md
 
-- Every drop gets an id (K1, K2, ...) and a reason that stands alone.
-- A reviewer may reopen a known item only with new evidence: more severe than judged, a simpler fix, or a shared root cause with a new finding.
+- Every drop and every escalation gets an id (K1, K2, ...) and a reason that stands alone. Review gets both, so an escalated finding doesn't come back within a run.
+- A reviewer may reopen a known item, dropped or escalated, only with new evidence: more severe than judged, a simpler fix, or a shared root cause with a new finding. The driver adds the item's known.md text to the reopen, so the author sees how it was judged.
 - One known.md is shared across a whole /build tree, so later runs don't re-litigate earlier drops.
 
 ### Where /cleanup runs
@@ -127,7 +127,8 @@ type Known = { id: string, text: string }      // already judged, don't repeat
 type Problem = {
   file: Path, line?: number
   summary: string
-  reopens?: { id: string, evidence: string }   // a Known item, with what's new
+  reopens?: { id: string, evidence: string,   // a Known item, with what's new
+             known?: string }                  // its known.md text, added by the driver
 }
 type Proven   = Problem & { fix: string, check: Command, test: Patch }
 type Unproven = Problem & { reason: string, preexisting?: boolean }  // includes design notes
@@ -162,8 +163,8 @@ type Group = { action: "ticket" | "fix" | "drop" | "escalate", ids: number[], re
 type Report = { converged: boolean, fixed: string[], unreviewed: string[],
                 escalations: string[], passes: number, gaps: string[] }
 // Promise: every commit on the branch passed the suite. Every problem ends
-//          fixed, dropped (in known.md) or escalated. Every escalation is
-//          listed. A ticket retries at most once. No accepted commit edits
+//          fixed, dropped or escalated, and drops and escalations go to
+//          known.md. Every escalation is listed. A crashed ticket escalates. A ticket retries at most once. No accepted commit edits
 //          a protected path. converged is true only if the last pass changed
 //          nothing and nothing crashed. If the cap stops the run, unreviewed
 //          lists the last pass's fixes.
@@ -192,14 +193,14 @@ async function cleanup(o: { suite: Command, tier: Tier, passes: number,
     const { groups } = await author({ kind: "sort", items })
     commitIfChanged(groups.filter(g => g.action === "fix")); mustPass(o.suite)
     for (const g of groups) if (g.action === "drop") known.add(g)
-                            else if (g.action === "escalate") escalations.push(g)
+                            else if (g.action === "escalate") escalate(g)  // also known.add
 
     // 2. Tickets. Findings that share a cause are one ticket:
     //    tests concatenated, checks joined with &&, scopes merged.
     for (const g of groups.filter(g => g.action === "ticket")) {
       const ticket = toTicket(g, items, { base: "HEAD", suite: o.suite,
                                           deny: o.protected, tier: o.tier })
-      let result = await runTicket(ticket)
+      let result = await runTicket(ticket)       // a crash escalates, and is a gap
       let fit = await author({ kind: "fit", result })
       if (fit.action === "retry") {              // once, for a fail or a stop
         result = await runTicket({ ...ticket, task: ticket.task + fit.reason,
@@ -210,7 +211,7 @@ async function cleanup(o: { suite: Command, tier: Tier, passes: number,
       }
       if (fit.action === "accept" && result.status === "pass") {
         git("cherry-pick", result.sha); fixed.push(ticket.title); lastFixes.push(ticket.title)
-      } else if (fit.action === "escalate") escalations.push(fit)  // includes stops that need a protected file
+      } else if (fit.action === "escalate") escalate(fit)  // includes stops that need a protected file
       else known.add(fit)
     }
 
@@ -266,7 +267,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 4. Prefer one ticket for findings that share a root cause over point fixes. One redesign removes a class of bugs.
 5. Unproven findings default to drop at sort. Unproven claims are the weakest evidence.
 6. Pre-existing issues are judged against the merge-base and never become tickets. They aren't the branch's to fix.
-7. Drops get ids in known.md and reopen only with new evidence. Stops repeat findings without hiding real ones.
+7. Drops and escalations get ids in known.md and reopen only with new evidence. Stops repeat findings without hiding real ones.
 8. One known.md per /build tree. Later runs, including the final root run, stay cheap.
 9. One reviewer per pass, with no merging of repeats. Convergence comes from the worth-fixing rule, not reviewer count, and runs see small changes. Unproven so far: the seeded-bug eval and escape tracking decide whether to add reviewers back.
 10. Each pass reviews everything since base, fixes included (option D). Fixes are new code and can have bugs.
@@ -295,6 +296,8 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 33. The driver's git and sh always run at the repo root. Handling a run started in a subdirectory added paths to get wrong and bought nothing.
 34. Plan and triage merge into one sort step. Every finding, proven or not, gets one action from one list, and the author sees them together. Shared-cause tickets stay, because root-cause fixes matter most. Fix stays for unproven findings only, since a proven one has a test that a ticket gates on.
 35. A ticket's commit subject names the fix, not the bug. A one-finding ticket takes the first sentence of its fix, and a shared-cause ticket the first sentence of its reason.
+36. Escalated findings go to review as known. Without it, each pass raised them again and the report listed them several times.
+37. A crashed ticket escalates as well as being a gap. Its finding still needs an end, and the human is the only one left to decide it.
 
 ## 6. Considered and rejected
 
