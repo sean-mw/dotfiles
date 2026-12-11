@@ -71,9 +71,10 @@ export type AuthorStep = {
 };
 /** f is one of paths, or inside one of them. */
 export const under = (f: Path, paths: Path[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
+// From the repo root, since the run may start in a subdirectory.
 const marked = (git: Git) => {
-  const gone = new Set(git("ls-files", "-d").split("\n"));
-  return git("ls-files", "-co", "--exclude-standard").split("\n").filter((f) => MARKED.test(f) && !gone.has(f));
+  const gone = new Set(git("ls-files", "-z", "-d", "--full-name", ":/").split("\0"));
+  return git("ls-files", "-z", "-co", "--exclude-standard", "--full-name", ":/").split("\0").filter((f) => MARKED.test(f) && !gone.has(f));
 };
 export const STEPS: AuthorStep[] = [
   { name: "Simplify the branch", when: "start", instructions: SIMPLIFY },

@@ -16,11 +16,16 @@ export const cleanup: Cleanup = async (o, d) => {
     if (why) throw new Rejected(why);
     return a;
   };
+  // Every changed path from the repo root, whatever the cwd. --no-renames keeps a moved file's old path.
+  const changed = () => [
+    ...git("diff", "-z", "--name-only", "--no-renames", "HEAD").split("\0"),
+    ...git("ls-files", "-z", "-o", "--exclude-standard", "--full-name", ":/").split("\0"),
+  ].filter(Boolean);
   // Commits the author's edits. Rejects before any change, so the need stays pending.
   const commit = (message: string) => {
-    const changed = [...git("diff", "--name-only", "HEAD").split("\n"), ...git("ls-files", "-o", "--exclude-standard").split("\n")].filter(Boolean);
-    if (!changed.length) return;
-    if (changed.some(isProtected)) throw new Rejected(`Protected paths can't change: ${changed.filter(isProtected).join(", ")}`);
+    const files = changed();
+    if (!files.length) return;
+    if (files.some(isProtected)) throw new Rejected(`Protected paths can't change: ${files.filter(isProtected).join(", ")}`);
     const suite = d.sh(o.suite);
     if (!suite.ok) throw new Rejected(`The suite fails, so nothing was committed:\n${suite.out}`);
     git("add", "-A");
@@ -102,7 +107,7 @@ export const cleanup: Cleanup = async (o, d) => {
       const { items } = await ask({ kind: "triage", items: unproven }, (a) =>
         a.items.some((x) => !unproven[x.id]) || new Set(a.items.map((x) => x.id)).size !== a.items.length ? "Answer each id at most once." : null);
       const fixes = items.filter((x) => x.action === "fix");
-      if (!fixes.length !== !git("status", "--porcelain")) throw new Rejected("Mark as fix exactly the items your edits fix.");
+      if (!fixes.length !== !changed().length) throw new Rejected("Mark as fix exactly the items your edits fix.");
       commit(fixes.map((x) => x.reason).join("\n"));
       unproven.forEach((u, id) => {
         const x = items.find((x) => x.id === id);
