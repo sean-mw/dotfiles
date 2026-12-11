@@ -21,11 +21,11 @@ The single source of truth for /cleanup. Every design decision updates this file
 
 ### One pass
 
-1. **Review.** Reviewers read everything changed since the run's base and list problems. A prover writes a failing test for each problem that meets the proof bar, in a new marked `cleanup-N` file. Repeated items are merged.
+1. **Review.** One reviewer reads everything changed since the run's base and lists problems. A prover writes a failing test for each problem that meets the proof bar, in a new marked `cleanup-N` file. Everything else, design notes included, comes back unproven.
 2. **Plan.** The author agent sorts proven problems into groups: ticket (fix it alone), root (one ticket fixes a shared cause and gets all their tests), or drop.
 3. **Ticket.** Each group becomes a ticket. An agent fixes it in its own worktree, editing only scope files. The gate needs the new test and the whole suite to pass. Up to 3 tries.
-4. **Fit.** The author reads the diff. Accept cherry-picks it onto the branch. Drop records it in known.md. Escalate sends it to the human.
-5. **Triage.** Unproven problems default to drop. Fix only if the fix is tiny and clearly removes real harm.
+4. **Fit.** The author reads the result. Accept cherry-picks a pass onto the branch. Retry reruns the ticket once, with a reason and an optional wider scope. A stopped ticket can retry the same way. Drop records it in known.md. Escalate sends it to the human.
+5. **Triage.** Unproven problems, design notes included, default to drop. Fix only if the fix is tiny and clearly removes real harm.
 6. **Steps.** Each "each pass" step runs, such as fold, which moves cleanup-N tests into the real test files.
 
 ### The review loop
@@ -35,6 +35,15 @@ The single source of truth for /cleanup. Every design decision updates this file
 - Converged means a pass changed nothing: no fixes, no triage edits, no fold. So every change was reviewed by a later pass.
 - The pass cap (3) is a safety net. If it stops the run, the report lists the last pass's fixes as "Unreviewed: ... look at it yourself".
 - Every fix also passes the gate (its test plus the suite) and the author's fit check.
+
+### Measuring review
+
+One reviewer per pass may miss too much. Two checks tell us.
+
+- **Seeded-bug eval.** A small fixture repo with known bugs, some that matter and some trivial. It runs whenever review's prompts or reviewer count change. It passes if the bugs that matter are fixed and the trivial ones dropped.
+- **Escape tracking.** A problem found by the final whole-branch run, or by the human's final review, in code an earlier node run already reviewed, is an escape. Each escape is logged to log.jsonl.
+
+If escapes show up, or the eval misses a bug that matters, add reviewers back.
 
 ### Pre-existing issues
 
@@ -107,17 +116,16 @@ type Known = { id: string, text: string }      // already judged, don't repeat
 type Problem = {
   file: Path, line?: number
   summary: string
-  raised: number                               // repeats merged (cut 5)
   reopens?: { id: string, evidence: string }   // a Known item, with what's new
 }
 type Proven   = Problem & { fix: string, check: Command, test: Patch }
-type Unproven = Problem & { reason: string, preexisting?: boolean }  // design notes merge here (cut 2)
+type Unproven = Problem & { reason: string, preexisting?: boolean }  // includes design notes
 // Promise: each test patch only adds new cleanup-N files, and each check
 //          fails on today's HEAD. Problems older than the merge-base are never
 //          proven. Only changes since base are reviewed. The caller's checkout
-//          is untouched.
+//          is untouched. Appends run stats to log.jsonl.
 function review(opts: { tier: Tier, known: Known[], base: Commit }):
-  Promise<{ proven: Proven[], unproven: Unproven[] }>  // throws if every reviewer fails
+  Promise<{ proven: Proven[], unproven: Unproven[] }>  // throws if the reviewer fails
 
 // ── Driver ── cleanup/cleanup.ts (what the author agent sees)
 //   cleanup.ts start DIR --suite CMD --base SHA [--protected FILE]
@@ -134,14 +142,17 @@ const STEPS: AuthorStep[] = [simplify /* start */, fold /* each pass */]
 type Need =
   | { kind: "plan",   items: Proven[],   answer: { groups: Group[] } }
   | { kind: "triage", items: Unproven[], answer: { [id]: "fix" | "drop" | "escalate" } }
-  | { kind: "fit",    result: TicketResult, answer: "accept" | "drop" | "escalate" }
+  | { kind: "fit",    result: TicketResult, answer: Fit }
   | { kind: "step",   step: AuthorStep }
   | { kind: "done",   report: Report }
+type Fit = { action: "accept" | "retry" | "drop" | "escalate", reason: string,
+             scope?: Path[] }   // retry only: wider scope, deny still applies
 type Group = { action: "ticket" | "root" | "drop", ids: number[], reason: string }
 type Report = { converged: boolean, fixed: string[], unreviewed: string[],
                 escalations: string[], passes: number, gaps: string[] }
 // Promise: every commit on the branch passed the suite. Every problem ends
-//          fixed, dropped (in known.md) or escalated. No accepted commit edits
+//          fixed, dropped (in known.md) or escalated. Every escalation is
+//          listed. A ticket retries at most once. No accepted commit edits
 //          a protected path. converged is true only if the last pass changed
 //          nothing and nothing crashed. If the cap stops the run, unreviewed
 //          lists the last pass's fixes.
@@ -172,11 +183,18 @@ async function cleanup(o: { suite: Command, tier: Tier, passes: number,
       const ticket = toTicket(g, found.proven, { base: "HEAD", suite: o.suite,
                                                  deny: o.protected, tier: o.tier })
       // root group: tests concatenated, checks joined with &&, scopes merged
-      const result = await runTicket(ticket)
-      const fit = await author({ kind: "fit", result })
-      if (fit === "accept" && result.status === "pass") {
+      let result = await runTicket(ticket)
+      let fit = await author({ kind: "fit", result })
+      if (fit.action === "retry") {              // once, for a fail or a stop
+        result = await runTicket({ ...ticket, task: ticket.task + fit.reason,
+                                   scope: fit.scope ?? ticket.scope })
+        fit = await author({ kind: "fit", result })
+        if (fit.action === "retry")              // a second retry is not allowed
+          fit = { ...fit, action: result.status === "stop" ? "escalate" : "drop" }
+      }
+      if (fit.action === "accept" && result.status === "pass") {
         git("cherry-pick", result.sha); fixed.push(ticket.title); lastFixes.push(ticket.title)
-      } else if (fit === "escalate") escalations.push(fit)  // includes stops that need a protected file
+      } else if (fit.action === "escalate") escalations.push(fit)  // includes stops that need a protected file
       else known.add(fit)
     }
 
@@ -225,7 +243,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 - **A node can't edit its own contract,** because its parent owns it. It must STOP with a proposal. A leaf that splits at build time becomes a designer for its children (unprotected, agent-owned), and the same rule protects the contracts it sets.
 - **STOP proposals** that reverse an approved decision go to the human.
 - **/cleanup runs at every handoff:** design (before the human reads it), leaf build (before the parent integrates), and integration (after fakes are swapped). Each run's base is the commit before that step.
-- **A final /cleanup on the whole branch at the root** runs before the human's final review, to catch cross-node problems. Its base is the branch's merge-base. The shared known.md keeps it cheap, since earlier drops are not raised again without new evidence.
+- **A final /cleanup on the whole branch at the root** runs before the human's final review, to catch cross-node problems. Its base is the branch's merge-base. The shared known.md keeps it cheap, since earlier drops are not raised again without new evidence. Problems it finds in code a node run already reviewed are logged as escapes.
 - **Ticket fields.** `tier` stays, set per node by its owner. There is no `verify: tests|review` field.
 
 ## 5. Decisions log
@@ -238,7 +256,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 6. Pre-existing issues are judged against the merge-base and only triaged. They aren't the branch's to fix.
 7. Drops get ids in known.md and reopen only with new evidence. Stops repeat findings without hiding real ones.
 8. One known.md per /build tree. Later runs, including the final root run, stay cheap.
-9. The prover merges repeated items with a count. Reviewers phrase one point many ways.
+9. One reviewer per pass, with no merging of repeats. It's cheaper and simpler, and the seeded-bug eval and escape tracking show if one misses too much.
 10. Each pass reviews everything since base, fixes included (option D). Fixes are new code and can have bugs.
 11. No nested /cleanup per fix. It would review fixes of fixes forever.
 12. The pass cap (3) is a safety net, and a capped run lists unreviewed fixes. The human knows exactly what to read.
@@ -253,6 +271,14 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 21. Run /cleanup on any change before someone relies on it, except its own fixes. One rule covers every handoff.
 22. A final /cleanup on the whole branch at the root. Per-node runs can't see cross-node problems.
 23. Keep simplify as a step. It catches quality issues review doesn't hunt for.
+24. Design notes merge into unproven. Review returns only proven and unproven, and the author handles notes in triage like any other claim.
+25. Fit keeps one retry, with a reason and an optional wider scope, for fails and stops alike. A wrong scope is common and cheap to fix, and one retry keeps runs bounded.
+26. No escalation cap. The report shows every escalation. Hiding escalations hides work the human must do.
+27. Keep log.jsonl stats. Escape tracking and cost comparisons need them.
+28. Keep pre-existing routing. Cutting it would reverse decision 6.
+29. Keep high tier. Cutting it would reverse decision 2's split.
+30. A seeded-bug eval guards review's prompts and reviewer count. It shows whether bugs that matter get fixed and trivial ones dropped.
+31. Escapes are logged to log.jsonl. A problem found later in already-reviewed code is direct evidence that review missed it.
 
 ## 6. Considered and rejected
 
@@ -265,25 +291,11 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 
 ## 7. Open questions
 
-**Cuts**, with recommendations:
-
-| # | Cut | Effect | Rec |
-|---|-----|--------|-----|
-| 2 | Merge design notes into unproven | Review returns only proven and unproven. Removes the hardest plan validation | cut |
-| 3 | Fit retry | Tickets become immutable | cut |
-| 4 | Escalation cap | Report loses "unlisted" | cut |
-| 5 | Multiple reviewers and merging | Review loses counts and partial-failure handling | cut for now |
-| 6 | log.jsonl stats | | keep |
-| 7 | Pre-existing routing | Cutting reverses a decision | keep |
-| 8 | High tier | Cutting reverses a decision | keep |
-
-The contracts in section 3 assume the recommendations. Cut 3 interacts with stopped tickets: today a stop can retry with a new scope. Without retry, a stop that needs a wider scope must escalate or be re-planned on the next pass.
-
 **The module refactor plan.** Approval pending. To be done tree-style as the first trial: skeleton first, /cleanup on it, human review, then leaf tickets.
 
 | # | Step |
 |---|------|
-| 0 | Apply the chosen cuts |
+| 0 | Apply decisions 9 and 24 to 26 |
 | 1 | Extract Sandbox and use it everywhere |
 | 2 | Ticket as a typed API, thin CLI for /build |
 | 3 | Review returns patches as text and owns the cleanup-N marker |
@@ -318,5 +330,6 @@ The contracts in section 3 assume the recommendations. Cut 3 interacts with stop
 - The steps registry and the generic step need.
 - Counterexample fakes for contract tests.
 - A known.md shared across a /build tree.
-- The chosen cuts (2 to 5 if accepted).
+- Decisions 9 and 24 to 26: one reviewer with no merging, design notes in unproven, fit retry with a reason and optional scope, no escalation cap.
+- The seeded-bug eval and escape tracking.
 - /build itself and the tree model, owned by the agent-pipeline-design session.
