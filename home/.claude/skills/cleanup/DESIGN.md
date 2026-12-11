@@ -256,7 +256,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 6. Pre-existing issues are judged against the merge-base and only triaged. They aren't the branch's to fix.
 7. Drops get ids in known.md and reopen only with new evidence. Stops repeat findings without hiding real ones.
 8. One known.md per /build tree. Later runs, including the final root run, stay cheap.
-9. One reviewer per pass, with no merging of repeats. It's cheaper and simpler, and the seeded-bug eval and escape tracking show if one misses too much.
+9. One reviewer per pass, with no merging of repeats. Convergence comes from the worth-fixing rule, not reviewer count, and runs see small changes. Unproven so far: the seeded-bug eval and escape tracking decide whether to add reviewers back.
 10. Each pass reviews everything since base, fixes included (option D). Fixes are new code and can have bugs.
 11. No nested /cleanup per fix. It would review fixes of fixes forever.
 12. The pass cap (3) is a safety net, and a capped run lists unreviewed fixes. The human knows exactly what to read.
