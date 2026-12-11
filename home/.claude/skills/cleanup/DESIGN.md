@@ -32,7 +32,7 @@ The single source of truth for /cleanup. Every design decision updates this file
 
 - Each pass reviews everything changed since the run's base, including fixes from earlier passes.
 - A fix never starts its own nested /cleanup run. The next pass reviews it.
-- Converged means a pass found nothing worth fixing, so every fix was reviewed.
+- Converged means a pass changed nothing: no fixes, no triage edits, no fold. So every change was reviewed by a later pass.
 - The pass cap (3) is a safety net. If it stops the run, the report lists the last pass's fixes as "Unreviewed: ... look at it yourself".
 - Every fix also passes the gate (its test plus the suite) and the author's fit check.
 
