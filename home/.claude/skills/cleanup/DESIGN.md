@@ -1,0 +1,322 @@
+# /cleanup design
+
+The single source of truth for /cleanup. Every design decision updates this file in the same commit as the code.
+
+## 1. Goal and principles
+
+/cleanup finds bugs in a change, proves each with a failing test, fixes the ones worth fixing, and reports the rest, before a human reviews it.
+
+- A fix must cost less complexity than the harm it prevents.
+- Fix root causes. A redesign that removes a class of bugs beats point fixes. No one-off patches for odd edge cases.
+- Leave the code better than found, without bloating the change with unrelated fixes.
+- Tests must earn their keep.
+- Convergence comes from deciding what's worth fixing, never from limiting reviewers or passes.
+
+### Proof bar
+
+- **Normal tier.** A test proves a finding only if it shows a user-visible failure in ordinary use: wrong output, lost data, or a command that errors or hangs. It drives real entry points with states real use produces.
+- **High tier.** Rarer cases and fabricated states are allowed. Real harm is still required.
+
+## 2. How it works
+
+### One pass
+
+1. **Review.** Reviewers read everything changed since the run's base and list problems. A prover writes a failing test for each problem that meets the proof bar, in a new marked `cleanup-N` file. Repeated items are merged.
+2. **Plan.** The author agent sorts proven problems into groups: ticket (fix it alone), root (one ticket fixes a shared cause and gets all their tests), or drop.
+3. **Ticket.** Each group becomes a ticket. An agent fixes it in its own worktree, editing only scope files. The gate needs the new test and the whole suite to pass. Up to 3 tries.
+4. **Fit.** The author reads the diff. Accept cherry-picks it onto the branch. Drop records it in known.md. Escalate sends it to the human.
+5. **Triage.** Unproven problems default to drop. Fix only if the fix is tiny and clearly removes real harm.
+6. **Steps.** Each "each pass" step runs, such as fold, which moves cleanup-N tests into the real test files.
+
+### The review loop
+
+- Each pass reviews everything changed since the run's base, including fixes from earlier passes.
+- A fix never starts its own nested /cleanup run. The next pass reviews it.
+- Converged means a pass found nothing worth fixing, so every fix was reviewed.
+- The pass cap (3) is a safety net. If it stops the run, the report lists the last pass's fixes as "Unreviewed: ... look at it yourself".
+- Every fix also passes the gate (its test plus the suite) and the author's fit check.
+
+### Pre-existing issues
+
+Judged against the merge-base with the default branch, not the run's base. They skip proof and go to triage only. A small fix in a touched file is allowed. Anything bigger is an escalation suggesting a follow-up.
+
+### known.md
+
+- Every drop gets an id (K1, K2, ...) and a reason that stands alone.
+- A reviewer may reopen a known item only with new evidence: more severe than judged, a simpler fix, or a shared root cause with a new finding.
+- One known.md is shared across a whole /build tree, so later runs don't re-litigate earlier drops.
+
+### Where /cleanup runs
+
+Rule: run /cleanup on any code change before someone relies on it. The exception is changes /cleanup made itself. That is the base case, covered by the next-pass rule.
+
+The caller sets:
+
+- **base.** Review only what changed since this commit.
+- **protected paths.** Signed-off contract and glue files that fix tickets may not edit. Findings that need them escalate to the human.
+
+There is no `--focus` flag. The change's content sets the focus.
+
+## 3. Modules
+
+Four deep modules with narrow contracts. The human reviews contracts, glue and test titles, not module internals. Promises are written as doc comments for readers. What decides whether a test is right is the counterexample rule below, never the prose.
+
+### Contracts
+
+```ts
+// ── Sandbox ── lib/sandbox.ts
+// Promise: the caller's checkout is unchanged afterwards, even if fn throws.
+//          Commits made inside the worktree outlive it.
+function withWorktree<T>(base: Commit, fn: (dir: Path) => Promise<T>,
+                         opts?: { setup?: Command }): Promise<T>
+function sh(cmd: Command, cwd: Path): { ok: boolean, out: string }  // out: last 20 lines
+function git(cwd: Path, ...args: string[]): string                  // throws GitError
+// Runs one agent and returns its answer, shaped by schema.
+// deny() blocks a tool call even when settings would allow it.
+function ask<S>(schema: S, prompt: string, opts: {
+  cwd: Path
+  readOnly?: boolean
+  deny?: (tool: string, input: unknown) => string | null  // reason, or null to allow
+}): Promise<Infer<S> | "timeout">                         // throws AgentError
+
+// ── Ticket ── lib/ticket
+type Ticket = {
+  title: string      // becomes the commit subject
+  task: string       // what to fix, in prose
+  scope: Path[]      // the only files the agent may edit
+  deny?: Path[]      // protected paths, never editable even if scope matches
+  check: Command     // must pass: the problem is fixed
+  suite: Command     // must pass: nothing else broke
+  test?: Patch       // failing test, applied before the agent starts
+  tier: Tier         // set per node by its owner
+  base: Commit
+  setup?: Command
+}
+type TicketResult =
+  | { status: "pass", sha: Commit, concerns: string[] }
+  | { status: "stop", proposal: string }    // the agent says the ticket is wrong
+  | { status: "fail", reasons: string[] }   // 3 tries, gate never passed
+// Promise: a pass commit's parent is base. It changes only scope files plus
+//          the test's files, keeps the test exactly as given, and check and
+//          suite both pass on it alone.
+function runTicket(t: Ticket): Promise<TicketResult>  // throws on setup or agent crash
+// CLI: run.ts TICKET.md   exit 0 pass, 1 fail, 3 stop, 4 crash
+
+// ── Review ── cleanup/review.ts
+type Known = { id: string, text: string }      // already judged, don't repeat
+type Problem = {
+  file: Path, line?: number
+  summary: string
+  raised: number                               // repeats merged (cut 5)
+  reopens?: { id: string, evidence: string }   // a Known item, with what's new
+}
+type Proven   = Problem & { fix: string, check: Command, test: Patch }
+type Unproven = Problem & { reason: string, preexisting?: boolean }  // design notes merge here (cut 2)
+// Promise: each test patch only adds new cleanup-N files, and each check
+//          fails on today's HEAD. Problems older than the merge-base are never
+//          proven. Only changes since base are reviewed. The caller's checkout
+//          is untouched.
+function review(opts: { tier: Tier, known: Known[], base: Commit }):
+  Promise<{ proven: Proven[], unproven: Unproven[] }>  // throws if every reviewer fails
+
+// ── Driver ── cleanup/cleanup.ts (what the author agent sees)
+//   cleanup.ts start DIR --suite CMD --base SHA [--protected FILE]
+//                        [--tier normal|high] [--passes N]
+//   cleanup.ts next DIR           prints the pending Need (safe to repeat)
+//   cleanup.ts answer DIR <json>  exit 0 next Need, 1 answer rejected
+type AuthorStep = {
+  name: string
+  when: "start" | "each pass"
+  instructions: string
+  verify?: (dir: Path) => string | null  // reason to reject, or null
+}
+const STEPS: AuthorStep[] = [simplify /* start */, fold /* each pass */]
+type Need =
+  | { kind: "plan",   items: Proven[],   answer: { groups: Group[] } }
+  | { kind: "triage", items: Unproven[], answer: { [id]: "fix" | "drop" | "escalate" } }
+  | { kind: "fit",    result: TicketResult, answer: "accept" | "drop" | "escalate" }
+  | { kind: "step",   step: AuthorStep }
+  | { kind: "done",   report: Report }
+type Group = { action: "ticket" | "root" | "drop", ids: number[], reason: string }
+type Report = { converged: boolean, fixed: string[], unreviewed: string[],
+                escalations: string[], passes: number, gaps: string[] }
+// Promise: every commit on the branch passed the suite. Every problem ends
+//          fixed, dropped (in known.md) or escalated. No accepted commit edits
+//          a protected path. converged is true only if the last pass changed
+//          nothing and nothing crashed. If the cap stops the run, unreviewed
+//          lists the last pass's fixes.
+```
+
+### Glue
+
+The driver is the only place the modules meet. Written as one function for reading. The real driver pauses at each `author()` call, saves state to disk, and resumes on `answer`, so a run survives the agent's context being compacted. The review, plan, ticket and fit core is hardcoded glue. Only author steps are a registry.
+
+```ts
+async function cleanup(o: { suite: Command, tier: Tier, passes: number,
+                            base: Commit, protected: Path[] },
+                       author: (need: Need) => Promise<Answer>): Promise<Report> {
+  if (!git.clean() || !sh(o.suite).ok) return reject("commit first, suite must pass")
+  for (const s of STEPS.filter(s => s.when === "start")) await runStep(s)
+  let lastFixes = []
+  for (let pass = 1; pass <= o.passes; pass++) {
+    const before = git("rev-parse", "HEAD")
+    lastFixes = []
+    let found
+    try { found = await review({ tier: o.tier, known: known.list(), base: o.base }) }
+    catch (e) { gaps.push(e); break }          // a crash never counts as converged
+
+    // 1. Proven problems: fix alone, fix a shared cause, or drop.
+    const { groups } = await author({ kind: "plan", items: found.proven })
+    for (const g of groups) {
+      if (g.action === "drop") { known.add(g); continue }
+      const ticket = toTicket(g, found.proven, { base: "HEAD", suite: o.suite,
+                                                 deny: o.protected, tier: o.tier })
+      // root group: tests concatenated, checks joined with &&, scopes merged
+      const result = await runTicket(ticket)
+      const fit = await author({ kind: "fit", result })
+      if (fit === "accept" && result.status === "pass") {
+        git("cherry-pick", result.sha); fixed.push(ticket.title); lastFixes.push(ticket.title)
+      } else if (fit === "escalate") escalations.push(fit)  // includes stops that need a protected file
+      else known.add(fit)
+    }
+
+    // 2. Unproven problems: the author edits the tree for "fix", the rest are recorded.
+    const triage = await author({ kind: "triage", items: found.unproven })
+    commitIfChanged(triage.fixes); mustPass(o.suite)
+
+    // 3. Per-pass steps, such as fold.
+    for (const s of STEPS.filter(s => s.when === "each pass")) await runStep(s)
+
+    if (git("rev-parse", "HEAD") === before) return done({ converged: true, pass })
+  }
+  return done({ converged: false, unreviewed: lastFixes })  // hit the cap or a crash
+}
+
+async function runStep(s: AuthorStep) {
+  await author({ kind: "step", step: s })
+  const why = s.verify?.(dir)
+  if (why) return reject(why)                 // the need stays pending
+  mustPass(o.suite); commitIfChanged(s.name)
+}
+```
+
+### Counterexample proofs for tests
+
+A test's strength is judged by the parent's glue tests, not by prose.
+
+- **Too weak:** a fake passes the contract test but makes the parent glue's tests fail.
+- **Too strict:** a fake fails the contract test but passes every glue test.
+- At the root, end-to-end tests play the glue's role.
+- Counterexamples are fakes added as marked cleanup-N files.
+
+### Prompt rules
+
+The proof bar and the worth-fixing rule live in prompts. Tests check only their mechanical backstops: patches add only marked files, every finding lands in exactly one group, and the gate needs check and suite green on the commit alone. The rules themselves are proven by trial runs.
+
+## 4. The tree model and /build
+
+/build owns this model. It's recorded here because /cleanup depends on it.
+
+- **Design top-down.** A node's design is its contracts plus its glue as real running code against fake children, with contract tests passing.
+- **Sign-off depth** defaults to the root only, deeper on request. The /design page carries the decisions and links the skeleton commit.
+- **Only leaves become tickets.** Build bottom-up: leaves implement contracts, fakes are swapped for real parts, and glue tests become integration tests.
+- **Fakes** live in test-only paths. Contract tests run against both the fake and the real module, which keeps fakes honest. A fake no test uses is deleted, and /cleanup flags it.
+- **protected.txt** is written once at sign-off with the signed-off files. It's the single source. /build passes it to every /cleanup and uses it as a deny list in every ticket's scope.
+- **A node can't edit its own contract,** because its parent owns it. It must STOP with a proposal. A leaf that splits at build time becomes a designer for its children (unprotected, agent-owned), and the same rule protects the contracts it sets.
+- **STOP proposals** that reverse an approved decision go to the human.
+- **/cleanup runs at every handoff:** design (before the human reads it), leaf build (before the parent integrates), and integration (after fakes are swapped). Each run's base is the commit before that step.
+- **A final /cleanup on the whole branch at the root** runs before the human's final review, to catch cross-node problems. Its base is the branch's merge-base. The shared known.md keeps it cheap, since earlier drops are not raised again without new evidence.
+- **Ticket fields.** `tier` stays, set per node by its owner. There is no `verify: tests|review` field.
+
+## 5. Decisions log
+
+1. Prove every finding with a failing test. Prose findings can't be checked.
+2. Normal tier needs user-visible harm in ordinary use. Fabricated states produced fixes nobody needed.
+3. A fix must cost less complexity than its harm. This is what makes runs converge.
+4. Prefer root groups over point fixes. One redesign removes a class of bugs.
+5. Triage defaults to drop. Unproven claims are the weakest evidence.
+6. Pre-existing issues are judged against the merge-base and only triaged. They aren't the branch's to fix.
+7. Drops get ids in known.md and reopen only with new evidence. Stops repeat findings without hiding real ones.
+8. One known.md per /build tree. Later runs, including the final root run, stay cheap.
+9. The prover merges repeated items with a count. Reviewers phrase one point many ways.
+10. Each pass reviews everything since base, fixes included (option D). Fixes are new code and can have bugs.
+11. No nested /cleanup per fix. It would review fixes of fixes forever.
+12. The pass cap (3) is a safety net, and a capped run lists unreviewed fixes. The human knows exactly what to read.
+13. Each ticket runs in a fresh worktree, removed when it ends. The caller's checkout is never touched.
+14. Four modules: Sandbox, Ticket, Review, Driver. The human reads contracts and glue, not internals.
+15. Author steps are a registry, with simplify and fold as entries. New steps don't need new need kinds.
+16. No general pipeline. The review, plan, ticket and fit core is clearer as hardcoded glue.
+17. Test strength is judged by counterexample fakes against the parent's glue tests. Prose can't decide it.
+18. The caller sets base. /cleanup can then run at every handoff on just that step's change.
+19. The caller passes protected paths, and findings needing them escalate. Signed-off contracts stay signed off.
+20. No --focus flag. The change's content already sets the focus.
+21. Run /cleanup on any change before someone relies on it, except its own fixes. One rule covers every handoff.
+22. A final /cleanup on the whole branch at the root. Per-node runs can't see cross-node problems.
+23. Keep simplify as a step. It catches quality issues review doesn't hunt for.
+
+## 6. Considered and rejected
+
+- **Claude Code dynamic workflows.** No mid-run input and no direct shell, so they can't host the driver. Maybe later for review's fan-out.
+- **LangGraph and Mastra.** Borrow the interrupt idea, but don't add the dependency.
+- **Temporal, Inngest and Restate.** They need a server.
+- **Borrowing the workflow meta/args format for steps.** AuthorStep is smaller.
+- **Nested review of each fix.** The next pass reviews it instead.
+- **Fewer reviewers or passes as the convergence mechanism.** It hides bugs instead of deciding them.
+
+## 7. Open questions
+
+**Cuts**, with recommendations:
+
+| # | Cut | Effect | Rec |
+|---|-----|--------|-----|
+| 2 | Merge design notes into unproven | Review returns only proven and unproven. Removes the hardest plan validation | cut |
+| 3 | Fit retry | Tickets become immutable | cut |
+| 4 | Escalation cap | Report loses "unlisted" | cut |
+| 5 | Multiple reviewers and merging | Review loses counts and partial-failure handling | cut for now |
+| 6 | log.jsonl stats | | keep |
+| 7 | Pre-existing routing | Cutting reverses a decision | keep |
+| 8 | High tier | Cutting reverses a decision | keep |
+
+The contracts in section 3 assume the recommendations. Cut 3 interacts with stopped tickets: today a stop can retry with a new scope. Without retry, a stop that needs a wider scope must escalate or be re-planned on the next pass.
+
+**The module refactor plan.** Approval pending. To be done tree-style as the first trial: skeleton first, /cleanup on it, human review, then leaf tickets.
+
+| # | Step |
+|---|------|
+| 0 | Apply the chosen cuts |
+| 1 | Extract Sandbox and use it everywhere |
+| 2 | Ticket as a typed API, thin CLI for /build |
+| 3 | Review returns patches as text and owns the cleanup-N marker |
+| 4 | Driver calls modules in process, stub scripts go |
+| 5 | Write contracts.ts and prompts.ts |
+| 6 | Retitle tests as contract clauses, swap 4 internal tests for 6 missing ones |
+| 7 | Base: review only what changed since a given commit |
+| 8 | Protected paths, with findings that need them escalated |
+| 9 | Counterexample proofs for tests, with fakes |
+| 10 | Author steps registry: simplify and fold as entries, one generic step need |
+
+## 8. Status
+
+### Built today
+
+- `home/.claude/skills/cleanup/cleanup.ts`: driver CLI with start, next and answer. State lives in DIR/state.json. Needs are simplify, plan, triage, fit, fold and done. Flags are --suite, --tier, --passes, --setup and --no-simplify.
+- `home/.claude/skills/cleanup/review.ts`: several reviewers (--reviewers) run the code-review skill, then one prover writes cleanup-N tests and merges repeats with a raised count. Returns findings, unproven and design notes. Appends stats to log.jsonl.
+- `home/.claude/lib/ticket/run.ts`: ticket runner CLI in a fresh worktree per run, with a 3-try gate and exit codes 0 pass, 1 fail, 3 stop, 4 crash.
+- Review is always against the merge-base with the default branch. Pre-existing items skip proof and go to triage.
+- known.md with K ids and reopens with evidence, kept per run DIR.
+- Fit has accept, retry, drop and escalate. A second retry drops a fix and escalates a stop.
+- Escalation cap of 5 in the report.
+- Convergence: HEAD unchanged after a pass and no gaps. Pass cap 3 by default.
+- Tests: `test/ticket.ts`, `test/review.ts`, `test/cleanup.ts`. Modules talk through child processes found by env vars, so tests use stub scripts.
+
+### Planned, not built
+
+- The module split: lib/sandbox.ts, typed runTicket, in-process calls, contracts.ts and prompts.ts.
+- `--base` for review. Today base is always the merge-base.
+- Protected paths and the ticket deny list.
+- The "Unreviewed" list in a capped run's report.
+- The steps registry and the generic step need.
+- Counterexample fakes for contract tests.
+- A known.md shared across a /build tree.
+- The chosen cuts (2 to 5 if accepted).
+- /build itself and the tree model, owned by the agent-pipeline-design session.
