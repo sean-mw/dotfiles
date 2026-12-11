@@ -91,6 +91,7 @@ export type Report = {
   fixed: string[];
   unreviewed: string[]; // commits no later pass reviewed: "look at it yourself"
   escalations: string[];
+  known: Known[]; // every drop, for known.md
   passes: number;
   gaps: string[];
 };

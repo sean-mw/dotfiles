@@ -1,0 +1,211 @@
+// The driver's glue: the only place the modules meet. See DESIGN.md, Glue.
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Report, STEPS, type Ticket, type TicketResult } from "./contracts.ts";
+
+export class Rejected extends Error {}
+
+export const cleanup: Cleanup = async (o, d) => {
+  const { git } = d;
+  const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [];
+  const drop = (text: string) => known.push({ id: `K${known.length + 1}`, text });
+  const isProtected = (f: string) => o.protected.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
+  const ask = async <N extends Need>(need: N, check?: (a: Answer<N>) => string | null) => {
+    const a = await d.author(need);
+    const why = check?.(a);
+    if (why) throw new Rejected(why);
+    return a;
+  };
+  // Commits the author's edits. Rejects before any change, so the need stays pending.
+  const commit = (message: string) => {
+    const changed = git("status", "--porcelain", "--untracked-files=all", "--no-renames").split("\n").filter(Boolean).map((l) => l.slice(3));
+    if (!changed.length) return;
+    if (changed.some(isProtected)) throw new Rejected(`Protected paths can't change: ${changed.filter(isProtected).join(", ")}`);
+    const suite = d.sh(o.suite);
+    if (!suite.ok) throw new Rejected(`The suite fails, so nothing was committed:\n${suite.out}`);
+    git("add", "-A");
+    git("commit", "-qm", message);
+  };
+  const runStep = async (s: (typeof STEPS)[number]) => {
+    if (s.needed && !s.needed(git)) return;
+    await ask({ kind: "step", step: s }, () => s.verify?.(git) ?? null);
+    commit(s.name);
+  };
+  const run = async (t: Ticket): Promise<TicketResult | null> => {
+    try {
+      return await d.runTicket(t);
+    } catch (e) {
+      return gaps.push(`ticket "${t.title}" crashed: ${msg(e)}`), null;
+    }
+  };
+
+  if (git("status", "--porcelain") || !d.sh(o.suite).ok) throw new Rejected("Commit first, and the suite must pass.");
+  let reviewed = git("rev-parse", "HEAD"); // HEAD as the last finished review saw it
+  for (const s of STEPS.filter((s) => s.when === "start")) await runStep(s);
+  let pass = 0;
+  const done = (converged: boolean): Report => ({
+    converged, fixed, escalations, known, passes: pass, gaps,
+    unreviewed: git("log", "--format=%s", `${reviewed}..HEAD`).split("\n").filter(Boolean),
+  });
+  while (pass < o.passes) {
+    pass++;
+    const before = git("rev-parse", "HEAD");
+    let found;
+    try {
+      found = await d.review({ tier: o.tier, known: [...known], base: o.base, log: o.log });
+    } catch (e) {
+      gaps.push(`review crashed on pass ${pass}: ${msg(e)}`);
+      break;
+    }
+    reviewed = before;
+
+    // 1. Proven problems: fix alone, fix a shared cause, or drop.
+    const { proven, unproven } = found;
+    const { groups } = proven.length ? await ask({ kind: "plan", items: proven }, (a) => checkPlan(a.groups, proven.length)) : { groups: [] };
+    for (const g of groups) {
+      const items = g.ids.map((i) => proven[i]);
+      if (g.action === "drop") {
+        for (const p of items) drop(`${where(p)} ${p.summary} Dropped: ${g.reason}`);
+        continue;
+      }
+      let ticket = toTicket(g, items, o, git("rev-parse", "HEAD"));
+      if (ticket.scope.every(isProtected)) {
+        escalations.push(`${ticket.title}: the fix needs protected ${ticket.scope.join(", ")}`);
+        continue;
+      }
+      let result = await run(ticket);
+      if (!result) continue;
+      let fit = await ask({ kind: "fit", ticket, result }, checkFit(result));
+      if (fit.action === "retry") {
+        ticket = { ...ticket, task: `${ticket.task}\n\nAn earlier attempt was sent back: ${fit.reason}`, scope: fit.scope ?? ticket.scope };
+        result = await run(ticket);
+        if (!result) continue;
+        fit = await ask({ kind: "fit", ticket, result }, checkFit(result));
+        if (fit.action === "retry") fit = { ...fit, action: result.status === "stop" ? "escalate" : "drop" }; // a second retry isn't allowed
+      }
+      if (fit.action === "accept" && result.status === "pass") {
+        try {
+          git("cherry-pick", result.sha);
+          fixed.push(ticket.title);
+        } catch (e) {
+          git("cherry-pick", "--abort");
+          gaps.push(`cherry-pick of "${ticket.title}" failed: ${msg(e)}`);
+        }
+      } else if (fit.action === "escalate") escalations.push(`${ticket.title}: ${fit.reason}`);
+      else drop(`${ticket.title} Dropped at fit: ${fit.reason}`);
+    }
+
+    // 2. Unproven problems: the author edits the tree for "fix", and the rest default to drop.
+    if (unproven.length) {
+      const { items } = await ask({ kind: "triage", items: unproven }, (a) =>
+        a.items.some((x) => !unproven[x.id]) || new Set(a.items.map((x) => x.id)).size !== a.items.length ? "Answer each id at most once." : null);
+      const fixes = items.filter((x) => x.action === "fix");
+      if (!fixes.length !== !git("status", "--porcelain")) throw new Rejected("Mark as fix exactly the items your edits fix.");
+      commit(fixes.map((x) => x.reason).join("\n"));
+      unproven.forEach((u, id) => {
+        const x = items.find((x) => x.id === id);
+        if (x?.action === "fix") fixed.push(x.reason);
+        else if (x?.action === "escalate") escalations.push(`${where(u)} ${u.summary} ${x.reason}`);
+        else drop(`${where(u)} ${u.summary} Dropped: ${x?.reason ?? "unproven, so dropped by default at triage"}`);
+      });
+    }
+
+    // 3. Per-pass steps, such as fold.
+    for (const s of STEPS.filter((s) => s.when === "each pass")) await runStep(s);
+
+    if (git("rev-parse", "HEAD") === before) return done(!gaps.length);
+  }
+  return done(false); // the cap or a crash
+};
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const where = (p: Problem) => `${p.file}${p.line ? `:${p.line}` : ""}`;
+const checkPlan = (groups: Group[], n: number) => {
+  const ids = groups.flatMap((g) => g.ids).sort((a, b) => a - b);
+  if (ids.join() !== [...Array(n).keys()].join()) return `Put each id from 0 to ${n - 1} in exactly one group.`;
+  return groups.some((g) => g.action === "ticket" && g.ids.length > 1) ? "A ticket group has one id. Use root for several." : null;
+};
+const checkFit = (result: TicketResult) => (a: Fit) => (a.action === "accept" && result.status !== "pass" ? "Only a pass can be accepted." : null);
+// A root group's tests concatenate, since each adds distinct files.
+const toTicket = (g: Group, items: Proven[], o: Options, base: string): Ticket => ({
+  title: (g.action === "root" ? g.reason : items[0].summary).trim().split(/\n|(?<=\.)\s/)[0],
+  task: g.action === "root" ? g.reason : items[0].fix,
+  scope: [...new Set(items.map((p) => p.file))],
+  deny: o.protected,
+  check: items.length > 1 ? items.map((p) => `(${p.check})`).join(" && ") : items[0].check,
+  suite: o.suite,
+  test: items.map((p) => p.test).join(""),
+  tier: o.tier,
+  base,
+  ...(o.setup && { setup: o.setup }),
+});
+
+// ── Pausing across processes ──
+// state.json journals every result the glue got from git, sh, review,
+// runTicket and the author. Each CLI call replays the glue from the top: a
+// recorded result stands in for its call, so only calls past the journal's
+// end touch the repo. The glue pauses where an answer is missing.
+type Entry = { ok: unknown } | { err: string };
+export type State = { opts: Options; journal: Entry[] };
+class Pause {
+  constructor(readonly need: Need) {}
+}
+
+export async function resume(s: State, live: Omit<Deps, "author">, answer?: unknown): Promise<Need> {
+  const journal = [...s.journal];
+  let i = 0;
+  const replay = () => {
+    const e = journal[i++];
+    if ("err" in e) throw new Error(e.err);
+    return e.ok;
+  };
+  const record = (ok: unknown) => (journal.push({ ok }), i++, ok);
+  const fail = (e: unknown): never => {
+    if (!(e instanceof Rejected)) journal.push({ err: msg(e) }), i++;
+    throw e;
+  };
+  const sync = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => {
+    if (i < journal.length) return replay() as R;
+    try {
+      return record(fn(...a)) as R;
+    } catch (e) {
+      return fail(e);
+    }
+  };
+  const later = <A extends unknown[], R>(fn: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
+    if (i < journal.length) return replay() as R;
+    try {
+      return record(await fn(...a)) as R;
+    } catch (e) {
+      return fail(e);
+    }
+  };
+  const author = async (need: Need) => {
+    if (i < journal.length) return replay();
+    if (answer === undefined) throw new Pause(need);
+    const a = answer;
+    answer = undefined;
+    return record(a);
+  };
+  let need: Need;
+  try {
+    need = { kind: "done", report: await cleanup(s.opts, { git: sync(live.git), sh: sync(live.sh), review: later(live.review), runTicket: later(live.runTicket), author: author as Deps["author"] }) };
+  } catch (e) {
+    if (!(e instanceof Pause)) throw e; // the journal isn't saved, so a rejected answer leaves no trace
+    need = e.need;
+  }
+  if (answer !== undefined) throw new Rejected("Nothing is waiting for an answer.");
+  s.journal = journal;
+  return need;
+}
+
+// One CLI call: start (with opts), next (nothing), or answer.
+export async function drive(dir: string, live: Omit<Deps, "author">, input: { start: Options } | { answer: unknown } | {}): Promise<Need> {
+  const path = resolve(dir, "state.json");
+  if ("start" in input === existsSync(path)) throw new Rejected("start needs a new DIR, and next and answer an existing one.");
+  const s: State = "start" in input ? { opts: input.start, journal: [] } : JSON.parse(readFileSync(path, "utf8"));
+  const need = await resume(s, live, "answer" in input ? input.answer : undefined);
+  writeFileSync(`${path}.tmp`, JSON.stringify(s));
+  renameSync(`${path}.tmp`, path);
+  return need;
+}
