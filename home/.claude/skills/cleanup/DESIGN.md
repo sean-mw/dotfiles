@@ -279,6 +279,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 29. Keep high tier. Cutting it would reverse decision 2's split.
 30. A seeded-bug eval guards review's prompts and reviewer count. It shows whether bugs that matter get fixed and trivial ones dropped.
 31. Escapes are logged to log.jsonl. A problem found later in already-reviewed code is direct evidence that review missed it.
+32. The driver pauses by journal replay. state.json records every result the glue got from git, sh, review, runTicket and the author, and each CLI call replays the glue from the top. The glue stays straight-line code, at the cost of having to stay deterministic.
 
 ## 6. Considered and rejected
 
@@ -320,6 +321,11 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 - Escalation cap of 5 in the report.
 - Convergence: HEAD unchanged after a pass and no gaps. Pass cap 3 by default.
 - Tests: `test/ticket.ts`, `test/review.ts`, `test/cleanup.ts`. Modules talk through child processes found by env vars, so tests use stub scripts.
+
+### Skeleton, not yet wired
+
+- `contracts.ts`, `prompts.ts` and `driver.ts` (the glue plus journal replay), with fakes in `test/fakes/`, contract tests in `test/contracts.ts` and glue tests in `test/driver.ts`. cleanup.ts and review.ts don't use them yet.
+- Where it differs from section 3, pending review: review takes a `log` path. Report has `known`. The fit need carries its ticket. Triage answers `{ items: [{ id, action, reason }] }`, and an id left out is dropped. AuthorStep gets `needed`, and `verify` takes git instead of a dir, so replay sees every repo read. `unreviewed` lists every commit since the last finished review, which also covers a review crash.
 
 ### Planned, not built
 

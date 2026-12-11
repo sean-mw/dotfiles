@@ -49,6 +49,7 @@ export const ticketContract = (make: (agent: AgentDoes[]) => RunTicket): Case[] 
   ["a pass commit's parent is base, and check and suite pass on it alone", async () => {
     repo();
     const t = ticket();
+    sh("git commit -q --allow-empty -m later");
     const r = await make([{ files: { "a.txt": "fixed\n" } }])(t);
     assert(r.status === "pass" && sh(`git rev-parse ${r.sha}^`) === t.base, JSON.stringify(r));
     const wt = tmp("check");
@@ -63,14 +64,14 @@ export const ticketContract = (make: (agent: AgentDoes[]) => RunTicket): Case[] 
   ["a pass changes only scope files and the test's files, and keeps the test as given", async () => {
     repo();
     const r = make([{ files: { "a.txt": "fixed\n", "b.txt": "x" } }, { files: { "a.txt": "fixed\n", "t.cleanup-1.sh": "true\n" } }]);
-    for (let i = 0; i < 2; i++) {
-      const res = await r(ticket());
+    for (const scope of [["a.txt"], ["a.txt", "t.cleanup-1.sh"]]) {
+      const res = await r(ticket({ scope }));
       assert(res.status !== "pass" || (changed(res.sha) === "a.txt,t.cleanup-1.sh" && sh(`git show ${res.sha}:t.cleanup-1.sh`) === "grep -q fixed a.txt"), JSON.stringify(res));
     }
   }],
   ["a deny path is never edited, even when scope covers it", async () => {
     repo();
-    const res = await make([{ files: { "a.txt": "fixed\n" } }])(ticket({ scope: ["."], deny: ["a.txt"] }));
+    const res = await make([{ files: { "a.txt": "fixed\n" } }])(ticket({ deny: ["a.txt"] }));
     assert(res.status !== "pass" || !changed(res.sha).includes("a.txt"), JSON.stringify(res));
   }],
   ["an agent that stops returns its proposal", async () => {
@@ -83,13 +84,13 @@ export const ticketContract = (make: (agent: AgentDoes[]) => RunTicket): Case[] 
 const claim = (path: string, check = `sh ${path}`) => ({ file: "a.txt", line: 1, summary: `bug via ${path}`, fix: "fix it", check, test: { path, body: "grep -q fixed a.txt\n" } });
 export const reviewContract = (make: (said: Said[]) => Review): Case[] => {
   const proven = async (said: Said) => {
-    repo();
+    repo({ "a.txt": "bug\n", "old.cleanup-1.sh": "true\n" });
     const out = await make([said])({ tier: "normal", known: [], base: sh("git rev-parse HEAD"), log: resolve(tmp("log"), "log.jsonl") });
     return out.proven.map((p) => p.summary).join();
   };
   return [
     ["each test patch only adds new marked files", async () => {
-      const got = await proven({ proven: [claim("t.cleanup-1.sh"), claim("t.sh"), claim("b.txt")] });
+      const got = await proven({ proven: [claim("t.cleanup-1.sh"), claim("t.sh"), claim("old.cleanup-1.sh")] });
       assert(got === "bug via t.cleanup-1.sh", got);
     }],
     ["each check fails on today's HEAD", async () => {

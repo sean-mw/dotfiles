@@ -18,7 +18,7 @@ export const cleanup: Cleanup = async (o, d) => {
   };
   // Commits the author's edits. Rejects before any change, so the need stays pending.
   const commit = (message: string) => {
-    const changed = git("status", "--porcelain", "--untracked-files=all", "--no-renames").split("\n").filter(Boolean).map((l) => l.slice(3));
+    const changed = [...git("diff", "--name-only", "HEAD").split("\n"), ...git("ls-files", "-o", "--exclude-standard").split("\n")].filter(Boolean);
     if (!changed.length) return;
     if (changed.some(isProtected)) throw new Rejected(`Protected paths can't change: ${changed.filter(isProtected).join(", ")}`);
     const suite = d.sh(o.suite);
@@ -194,7 +194,6 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
     if (!(e instanceof Pause)) throw e; // the journal isn't saved, so a rejected answer leaves no trace
     need = e.need;
   }
-  if (answer !== undefined) throw new Rejected("Nothing is waiting for an answer.");
   s.journal = journal;
   return need;
 }
