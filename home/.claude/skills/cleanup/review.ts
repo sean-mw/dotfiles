@@ -49,7 +49,7 @@ const BAR = {
     "Prove only a finding that matters: a user-visible failure in ordinary use, such as wrong output, lost data, or a command that errors or hangs. Leave cosmetic issues, rare inputs, wording and hygiene unproven. Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Every state a test sets up, including what a mock or stand-in does, must be one real use produces. So no faked crash mid-run, planted lock file, impossible input, or dependency that fails once and then passes. When in doubt, write no test and leave the finding unproven.",
   high: "Prove only a finding that does real harm, though rarer inputs count. Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
 };
-const USAGE = "usage: review.ts DIR [--tier normal|high] [--reviewers N] [--setup CMD]";
+const USAGE = "usage: review.ts DIR [--tier normal|high] [--reviewers N] [--setup CMD] [--base REF]";
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -90,6 +90,7 @@ export async function main(args: string[]): Promise<number> {
         tier: { type: "string", default: "normal" },
         reviewers: { type: "string", default: "3" },
         setup: { type: "string" },
+        base: { type: "string" },
       },
     }));
   } catch {
@@ -109,11 +110,13 @@ export async function main(args: string[]): Promise<number> {
   if (!branch) throw new Error("No default branch found.");
   // Where the branch starts, which is also what pre-existing is judged against.
   const base = git(".", "merge-base", "HEAD", branch).trim();
+  // Only changes since here are reviewed. Pre-existing is still judged against base.
+  const since = values.base ? git(".", "rev-parse", "--verify", `${values.base}^{commit}`).trim() : base;
 
   const wt = realpathSync(mkdtempSync(resolve(tmpdir(), "review-")));
   git(".", "worktree", "add", "-q", "--detach", wt, head);
   try {
-    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${base} to HEAD. Never pass --fix or --comment. Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates ${base}, where the branch starts, marked preexisting.${known ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${known}` : ""}`;
+    const finder = `Run the code-review skill with args ${tier === "high" ? "high" : "medium"} on the diff from ${since} to HEAD. Never pass --fix or --comment. Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates ${base}, where the branch starts, marked preexisting.${known ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${known}` : ""}`;
     const settled = await Promise.allSettled(
       Array.from({ length: reviewers }, () => ask(Report, finder, wt, { disallowedTools: ["Edit", "Write", "NotebookEdit"] })),
     );
@@ -126,7 +129,7 @@ export async function main(args: string[]): Promise<number> {
     // Pre-existing defects aren't the branch's to fix, so they skip proof and go to triage.
     const proves = (x: Item) => "file" in x && !x.preexisting;
     const list = all.map((x, i) => `${i + 1}. ${"file" in x ? `${x.file}${x.line ? `:${x.line}` : ""}${x.preexisting ? " (predates the branch)" : ""}` : "Design"}: ${x.summary}`).join("\n");
-    const prover = `A review of the diff from ${base} to HEAD reported these items:\n${list}\n\nReviewers often make one point in different words. Report under same each group of items that make the same point about the same code, even in other words. Prove only the first item of a group, and no design item or one that predates the branch. For each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number, and why you left each other finding unproven.`;
+    const prover = `A review of the diff from ${since} to HEAD reported these items:\n${list}\n\nReviewers often make one point in different words. Report under same each group of items that make the same point about the same code, even in other words. Prove only the first item of a group, and no design item or one that predates the branch. For each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number, and why you left each other finding unproven.`;
     if (all.some(proves) && values.setup) {
       const r = spawnSync("sh", ["-c", values.setup], { cwd: wt, encoding: "utf8", maxBuffer: 1 << 30, timeout: 10 * 60 * 1000 });
       if (r.status !== 0) throw new Error(`setup failed:\n${r.stdout}${r.stderr}`);
@@ -185,7 +188,7 @@ export async function main(args: string[]): Promise<number> {
       unproven: unproven.length,
       design: design.length,
     };
-    appendFileSync(resolve(dir, "log.jsonl"), `${JSON.stringify({ time: new Date().toISOString(), base, head, tier, ...stats })}\n`);
+    appendFileSync(resolve(dir, "log.jsonl"), `${JSON.stringify({ time: new Date().toISOString(), base, since, head, tier, ...stats })}\n`);
     console.log(JSON.stringify({ findings, unproven, design, stats }, null, 2));
     return 0;
   } finally {

@@ -212,6 +212,15 @@ const cases: [string, () => Promise<void>][] = [
     const r = (await answer({ action: "retry", reason: "needs b.js" }, "done")).items[0];
     assert(calls("run").filter((c) => c.ticket).length === 2 && r.escalations.length === 1 && r.escalations[0].includes("needs b.js") && !r.dropped, JSON.stringify(r));
   }],
+  ["--base is resolved at start and every pass reviews since it", async () => {
+    setup([{ ...empty, findings: [F] }, empty], [0]);
+    const base = sh("git rev-parse HEAD");
+    await toFold("--base", "HEAD");
+    sh("git mv a.cleanup-1.test.js a.test.js");
+    await answer({}, "done");
+    const bases = calls("review").map((c) => c.args[c.args.indexOf("--base") + 1]);
+    assert(bases.join() === `${base},${base}`, bases.join());
+  }],
   ["--no-simplify goes straight to review", async () => {
     setup([empty]);
     assert((await start("--no-simplify")).kind === "done", "start prints the first need");

@@ -311,10 +311,10 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 
 ### Built today
 
-- `home/.claude/skills/cleanup/cleanup.ts`: driver CLI with start, next and answer. State lives in DIR/state.json. Needs are simplify, plan, triage, fit, fold and done. Flags are --suite, --tier, --passes, --setup and --no-simplify.
+- `home/.claude/skills/cleanup/cleanup.ts`: driver CLI with start, next and answer. State lives in DIR/state.json. Needs are simplify, plan, triage, fit, fold and done. Flags are --suite, --tier, --passes, --setup, --base and --no-simplify.
 - `home/.claude/skills/cleanup/review.ts`: several reviewers (--reviewers) run the code-review skill, then one prover writes cleanup-N tests and merges repeats with a raised count. Returns findings, unproven and design notes. Appends stats to log.jsonl.
 - `home/.claude/lib/ticket/run.ts`: ticket runner CLI in a fresh worktree per run, with a 3-try gate and exit codes 0 pass, 1 fail, 3 stop, 4 crash.
-- Review is always against the merge-base with the default branch. Pre-existing items skip proof and go to triage.
+- `--base REF` on cleanup.ts start and review.ts reviews only changes since REF, resolved to a commit at start. Without it, base is the merge-base with the default branch. Pre-existing is always judged against the merge-base, and pre-existing items skip proof and go to triage.
 - known.md with K ids and reopens with evidence, kept per run DIR.
 - Fit has accept, retry, drop and escalate. A second retry drops a fix and escalates a stop.
 - Escalation cap of 5 in the report.
@@ -324,7 +324,6 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 ### Planned, not built
 
 - The module split: lib/sandbox.ts, typed runTicket, in-process calls, contracts.ts and prompts.ts.
-- `--base` for review. Today base is always the merge-base.
 - Protected paths and the ticket deny list.
 - The "Unreviewed" list in a capped run's report.
 - The steps registry and the generic step need.

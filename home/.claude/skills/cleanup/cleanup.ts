@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { parseDocument } from "yaml@2.9.1";
 import { z } from "zod@4.6.7";
 
-const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--setup CMD] [--no-simplify]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
+const USAGE = "usage: cleanup.ts start DIR --suite CMD [--tier normal|high] [--passes N] [--setup CMD] [--base REF] [--no-simplify]\n       cleanup.ts next DIR\n       cleanup.ts answer DIR <json | @file>";
 const MAX_ESCALATIONS = 5;
 // The marker review.ts gives each ticket's test file.
 export const MARKED = /[._-]cleanup[-_]\d/;
@@ -55,7 +55,7 @@ const NEEDS = {
 type Kind = keyof typeof NEEDS;
 type Ticket = { path: string; where: string; title: string; rejects: number; done?: boolean; tests?: string[] };
 type State = {
-  dir: string; tier: string; cap: number; setup?: string; suite: string;
+  dir: string; tier: string; cap: number; setup?: string; base?: string; suite: string;
   pass: number; head: string; phase: "review" | "tickets" | "triage" | "fold" | "end";
   need: { kind: Kind; items: unknown[] } | null;
   tickets: Ticket[]; triage: { kind: string; file?: string; line?: number; summary: string; evidence?: string[] }[];
@@ -119,7 +119,7 @@ const show = (s: State) => {
 function step(s: State) {
   if (s.phase === "review") {
     Object.assign(s, { phase: "tickets", tickets: [], triage: [] });
-    const r = child("CLEANUP_REVIEW", "review.ts", [s.dir, "--tier", s.tier, ...(s.setup ? ["--setup", s.setup] : [])]);
+    const r = child("CLEANUP_REVIEW", "review.ts", [s.dir, "--tier", s.tier, ...(s.setup ? ["--setup", s.setup] : []), ...(s.base ? ["--base", s.base] : [])]);
     let out;
     try {
       if (r.code === 0) out = JSON.parse(r.out);
@@ -251,7 +251,7 @@ export async function main(args: string[]): Promise<number> {
   try {
     let s: State;
     if (cmd === "start" && dir) {
-      const { values } = parseArgs({ args: rest, options: { tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, setup: { type: "string" }, suite: { type: "string" }, "no-simplify": { type: "boolean" } } });
+      const { values } = parseArgs({ args: rest, options: { tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, setup: { type: "string" }, base: { type: "string" }, suite: { type: "string" }, "no-simplify": { type: "boolean" } } });
       const cap = Number(values.passes);
       if (!["normal", "high"].includes(values.tier) || !Number.isInteger(cap) || cap < 1 || !values.suite) throw new Usage();
       if (existsSync(statePath)) throw new Rejected(`${dir} already has a run. Use next, or start in a new directory.`);
@@ -261,7 +261,9 @@ export async function main(args: string[]): Promise<number> {
       if (`${realpathSync(dir)}/`.startsWith(`${git("rev-parse", "--show-toplevel")}/`) && spawnSync("git", ["check-ignore", "-q", `${realpathSync(dir)}/`]).status !== 0)
         throw new Rejected(`${dir} is inside the repo and not ignored. Use a scratchpad directory.`);
       const skip = values["no-simplify"];
-      s = { dir, tier: values.tier, cap, setup: values.setup, suite: values.suite, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
+      // Resolved now, so a ref like HEAD doesn't move as fixes land.
+      const base = values.base && git("rev-parse", "--verify", `${values.base}^{commit}`);
+      s = { dir, tier: values.tier, cap, setup: values.setup, base, suite: values.suite, pass: skip ? 1 : 0, head: skip ? git("rev-parse", "HEAD") : "", phase: "review", tickets: [], triage: [], fixed: [], escalations: [], known: [], gaps: [], need: skip ? null : { kind: "simplify", items: [] } } as State;
       const fails = suiteFails(s);
       if (fails) throw new Rejected(`The suite fails, and cleanup expects working code:\n${fails}`);
       save(s);
