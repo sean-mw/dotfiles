@@ -130,6 +130,7 @@ const where = (p: Problem) => `${p.file}${p.line ? `:${p.line}` : ""}`;
 const checkPlan = (groups: Group[], n: number) => {
   const ids = groups.flatMap((g) => g.ids).sort((a, b) => a - b);
   if (ids.join() !== [...Array(n).keys()].join()) return `Put each id from 0 to ${n - 1} in exactly one group.`;
+  if (groups.some((g) => !g.ids.length)) return "Every group needs at least one id.";
   return groups.some((g) => g.action === "ticket" && g.ids.length > 1) ? "A ticket group has one id. Use root for several." : null;
 };
 const checkFit = (result: TicketResult) => (a: Fit) => (a.action === "accept" && result.status !== "pass" ? "Only a pass can be accepted." : null);

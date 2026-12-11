@@ -73,6 +73,7 @@ await run([
     assert(r.review.calls[1].known.map((k) => k.text).join() === "a.txt:3 bug 3 in a.txt Dropped: rare", JSON.stringify(r.known));
     await rejects({ said: said(), answer: (n) => (n.kind === "plan" ? { groups: groups.slice(0, 1) } : undefined) });
     await rejects({ said: said(), answer: (n) => (n.kind === "plan" ? { groups: [{ ...groups[0], action: "ticket" }, groups[1]] } : undefined) });
+    await rejects({ said: said(), answer: (n) => (n.kind === "plan" ? { groups: [...groups, { action: "ticket", ids: [], reason: "none" }] } : undefined) });
   }],
   ["fit: a retry reruns once with its reason and scope, and a second retry drops a fail", async () => {
     const answer = (n: Need) => (n.kind === "fit" ? { action: "retry", reason: "wrong layer", scope: ["a.txt", "b.txt"] } : undefined);
