@@ -28,7 +28,7 @@ export type Sandbox = {
 
 // ── Ticket ── lib/ticket
 export type Ticket = {
-  title: string; // becomes the commit subject
+  title: string; // becomes the commit subject, so it names the fix
   task: string;
   scope: Path[]; // the only files the agent may edit
   deny?: Path[]; // protected paths, never editable even if scope matches
@@ -88,9 +88,9 @@ export const STEPS: AuthorStep[] = [
     },
   },
 ];
-export type Group = { action: "ticket" | "root" | "drop"; ids: number[]; reason: string }; // ids index the plan's items
+// ticket: proven findings with one cause, fixed in one ticket. fix: unproven findings the author fixes in the tree.
+export type Group = { action: "ticket" | "fix" | "drop" | "escalate"; ids: number[]; reason: string }; // ids index the sort's items
 export type Fit = { action: "accept" | "retry" | "drop" | "escalate"; reason: string; scope?: Path[] }; // scope: retry only, deny still applies
-export type Triage = { items: { id: number; action: "fix" | "drop" | "escalate"; reason: string }[] }; // an id left out is dropped
 export type Report = {
   converged: boolean;
   fixed: string[];
@@ -101,12 +101,11 @@ export type Report = {
   gaps: string[];
 };
 export type Need =
-  | { kind: "plan"; items: Proven[] }
-  | { kind: "triage"; items: Unproven[] }
+  | { kind: "sort"; items: (Proven | Unproven)[] }
   | { kind: "fit"; ticket: Ticket; result: TicketResult }
   | { kind: "step"; step: AuthorStep }
   | { kind: "done"; report: Report };
-export type Answer<N extends Need> = { plan: { groups: Group[] }; triage: Triage; fit: Fit; step: {}; done: never }[N["kind"]];
+export type Answer<N extends Need> = { sort: { groups: Group[] }; fit: Fit; step: {}; done: never }[N["kind"]];
 export type Options = {
   suite: Command;
   tier: Tier;

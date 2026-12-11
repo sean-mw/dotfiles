@@ -1,7 +1,7 @@
 // The driver's glue: the only place the modules meet. See DESIGN.md, Glue.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
+import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Unproven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
 
 export class Rejected extends Error {}
 
@@ -68,16 +68,24 @@ export const cleanup: Cleanup = async (o, d) => {
     }
     reviewed = before;
 
-    // 1. Proven problems: fix alone, fix a shared cause, or drop.
-    const { proven, unproven } = found;
-    const { groups } = proven.length ? await ask({ kind: "plan", items: proven }, (a) => checkPlan(a.groups, proven.length)) : { groups: [] };
+    // 1. Sort: each finding gets one action. The author's own fixes commit before any ticket runs.
+    const items: Finding[] = [...found.proven, ...found.unproven];
+    const { groups } = items.length ? await ask({ kind: "sort", items }, (a) => checkSort(a.groups, items)) : { groups: [] };
+    const fixes = groups.filter((g) => g.action === "fix");
+    if (!fixes.length !== !changed().length) throw new Rejected("Edit the tree exactly when a group is fix.");
+    commit(fixes.map((g) => g.reason).join("\n"));
     for (const g of groups) {
-      const items = g.ids.map((i) => proven[i]);
-      if (g.action === "drop") {
-        for (const p of items) drop(`${where(p)} ${p.summary} Dropped: ${g.reason}`);
-        continue;
+      if (g.action === "ticket") continue;
+      if (g.action === "fix") fixed.push(g.reason);
+      for (const p of g.ids.map((i) => items[i])) {
+        if (g.action === "drop") drop(`${where(p)} ${p.summary} Dropped: ${g.reason}`);
+        else if (g.action === "escalate") escalations.push(`${where(p)} ${p.summary} ${g.reason}`);
       }
-      let ticket = toTicket(g, items, o, git("rev-parse", "HEAD"));
+    }
+
+    // 2. Tickets: one per group, so findings that share a cause get one fix with all their tests.
+    for (const g of groups.filter((g) => g.action === "ticket")) {
+      let ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
       if (ticket.scope.every(isProtected)) {
         escalations.push(`${ticket.title}: the fix needs protected ${ticket.scope.join(", ")}`);
         continue;
@@ -102,21 +110,6 @@ export const cleanup: Cleanup = async (o, d) => {
       else drop(`${ticket.title} Dropped at fit: ${fit.reason}`);
     }
 
-    // 2. Unproven problems: the author edits the tree for "fix", and the rest default to drop.
-    if (unproven.length) {
-      const { items } = await ask({ kind: "triage", items: unproven }, (a) =>
-        a.items.some((x) => !unproven[x.id]) || new Set(a.items.map((x) => x.id)).size !== a.items.length ? "Answer each id at most once." : null);
-      const fixes = items.filter((x) => x.action === "fix");
-      if (!fixes.length !== !changed().length) throw new Rejected("Mark as fix exactly the items your edits fix.");
-      commit(fixes.map((x) => x.reason).join("\n"));
-      unproven.forEach((u, id) => {
-        const x = items.find((x) => x.id === id);
-        if (x?.action === "fix") fixed.push(x.reason);
-        else if (x?.action === "escalate") escalations.push(`${where(u)} ${u.summary} ${x.reason}`);
-        else drop(`${where(u)} ${u.summary} Dropped: ${x?.reason ?? "unproven, so dropped by default at triage"}`);
-      });
-    }
-
     // 3. Per-pass steps, such as fold.
     for (const s of STEPS.filter((s) => s.when === "each pass")) await runStep(s);
 
@@ -127,17 +120,20 @@ export const cleanup: Cleanup = async (o, d) => {
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const where = (p: Problem) => `${p.file}${p.line ? `:${p.line}` : ""}`;
-const checkPlan = (groups: Group[], n: number) => {
+type Finding = Proven | Unproven;
+const checkSort = (groups: Group[], items: Finding[]) => {
   const ids = groups.flatMap((g) => g.ids).sort((a, b) => a - b);
-  if (ids.join() !== [...Array(n).keys()].join()) return `Put each id from 0 to ${n - 1} in exactly one group.`;
+  if (ids.join() !== [...items.keys()].join()) return `Put each id from 0 to ${items.length - 1} in exactly one group.`;
   if (groups.some((g) => !g.ids.length)) return "Every group needs at least one id.";
-  return groups.some((g) => g.action === "ticket" && g.ids.length > 1) ? "A ticket group has one id. Use root for several." : null;
+  const proven = (g: Group) => g.ids.map((i) => "test" in items[i]);
+  if (groups.some((g) => g.action === "ticket" && proven(g).includes(false))) return "A ticket takes only proven items.";
+  return groups.some((g) => g.action === "fix" && proven(g).includes(true)) ? "A proven item goes in a ticket, not fix." : null;
 };
 const checkFit = (result: TicketResult) => (a: Fit) => (a.action === "accept" && result.status !== "pass" ? "Only a pass can be accepted." : null);
-// A root group's tests concatenate, since each adds distinct files.
+// Several findings' tests concatenate, since each adds distinct files. The title names the fix, not the bug.
 const toTicket = (g: Group, items: Proven[], o: Options, base: string): Ticket => ({
-  title: (g.action === "root" ? g.reason : items[0].summary).trim().split(/\n|(?<=\.)\s/)[0],
-  task: [...(g.action === "root" ? [g.reason] : []), ...items.map((p) => `${where(p)} ${p.summary} Fix: ${p.fix}`)].join("\n"),
+  title: (items.length > 1 ? g.reason : items[0].fix).trim().split(/\n|(?<=\.)\s/)[0],
+  task: [...(items.length > 1 ? [g.reason] : []), ...items.map((p) => `${where(p)} ${p.summary} Fix: ${p.fix}`)].join("\n"),
   scope: [...new Set(items.map((p) => p.file))],
   deny: o.protected,
   check: items.map((p) => `(${p.check})`).join(" && "),

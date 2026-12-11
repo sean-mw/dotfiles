@@ -17,22 +17,33 @@ The single source of truth for /cleanup. Every design decision updates this file
 - **Normal tier.** A test proves a finding only if it shows a user-visible failure in ordinary use: wrong output, lost data, or a command that errors or hangs. It drives real entry points with states real use produces.
 - **High tier.** Rarer cases and fabricated states are allowed. Real harm is still required.
 
+### Glossary
+
+- **Design.** A node's contracts plus its glue as running code against fake children, with contract tests passing.
+- **Node.** One module in the /build tree. A leaf is built from a ticket. A parent's glue calls its children.
+- **Pass.** One review of everything since base, then sort, tickets, fit and per-pass steps.
+- **Finding.** A problem review reports. Proven: a failing test shows it. Unproven: no test, design notes included.
+- **Sort.** The author's one decision per finding: ticket, fix, drop or escalate.
+- **Ticket.** One fix for proven findings that share a cause, made by an agent in its own worktree and gated by their tests and the suite.
+- **Fit.** The author's read of a ticket's result: accept, retry, drop or escalate.
+- **Known.** known.md, the items already judged (dropped or escalated), which review doesn't raise again without new evidence.
+- **Escalate.** Send a finding to the human, who decides it.
+
 ## 2. How it works
 
 ### One pass
 
 1. **Review.** One reviewer reads everything changed since the run's base and lists problems. A prover writes a failing test for each problem that meets the proof bar, in a new marked `cleanup-N` file. Everything else, design notes included, comes back unproven.
-2. **Plan.** The author agent sorts proven problems into groups: ticket (fix it alone), root (one ticket fixes a shared cause and gets all their tests), or drop.
-3. **Ticket.** Each group becomes a ticket. An agent fixes it in its own worktree, editing only scope files. The gate needs the new test and the whole suite to pass. Up to 3 tries.
+2. **Sort.** The author puts each finding in exactly one group, with one action. ticket: proven findings only. Findings that share a root cause go in one ticket that fixes the cause and gets all their tests. fix: unproven findings only, when the fix is tiny and clearly removes real harm. The author fixes them in the tree, and the driver commits them on a green suite. drop: recorded in known.md. Unproven findings, design notes included, default to drop. escalate: sent to the human.
+3. **Ticket.** Each ticket group becomes a ticket, whose commit subject names the fix, not the bug. An agent fixes it in its own worktree, editing only scope files. The gate needs the new test and the whole suite to pass. Up to 3 tries.
 4. **Fit.** The author reads the result. Accept cherry-picks a pass onto the branch. Retry reruns the ticket once, with a reason and an optional wider scope. A stopped ticket can retry the same way. Drop records it in known.md. Escalate sends it to the human.
-5. **Triage.** Unproven problems, design notes included, default to drop. Fix only if the fix is tiny and clearly removes real harm.
-6. **Steps.** Each "each pass" step runs, such as fold, which moves cleanup-N tests into the real test files.
+5. **Steps.** Each "each pass" step runs, such as fold, which moves cleanup-N tests into the real test files.
 
 ### The review loop
 
 - Each pass reviews everything changed since the run's base, including fixes from earlier passes.
 - A fix never starts its own nested /cleanup run. The next pass reviews it.
-- Converged means a pass changed nothing: no fixes, no triage edits, no fold. So every change was reviewed by a later pass.
+- Converged means a pass changed nothing: no tickets, no author fixes, no fold. So every change was reviewed by a later pass.
 - The pass cap (3) is a safety net. If it stops the run, the report lists the last pass's fixes as "Unreviewed: ... look at it yourself".
 - Every fix also passes the gate (its test plus the suite) and the author's fit check.
 
@@ -47,7 +58,7 @@ If escapes show up, or the eval misses a bug that matters, add reviewers back.
 
 ### Pre-existing issues
 
-Judged against the merge-base with the default branch, not the run's base. They skip proof and go to triage only. A small fix in a touched file is allowed. Anything bigger is an escalation suggesting a follow-up.
+Judged against the merge-base with the default branch, not the run's base. They skip proof, so sort can only fix, drop or escalate them. A small fix in a touched file is allowed. Anything bigger is an escalation suggesting a follow-up.
 
 ### known.md
 
@@ -90,7 +101,7 @@ function ask<S>(schema: S, prompt: string, opts: {
 
 // ── Ticket ── lib/ticket
 type Ticket = {
-  title: string      // becomes the commit subject
+  title: string      // becomes the commit subject, so it names the fix
   task: string       // what to fix, in prose
   scope: Path[]      // the only files the agent may edit
   deny?: Path[]      // protected paths, never editable even if scope matches
@@ -140,14 +151,14 @@ type AuthorStep = {
 }
 const STEPS: AuthorStep[] = [simplify /* start */, fold /* each pass */]
 type Need =
-  | { kind: "plan",   items: Proven[],   answer: { groups: Group[] } }
-  | { kind: "triage", items: Unproven[], answer: { [id]: "fix" | "drop" | "escalate" } }
+  | { kind: "sort",   items: (Proven | Unproven)[], answer: { groups: Group[] } }
   | { kind: "fit",    result: TicketResult, answer: Fit }
   | { kind: "step",   step: AuthorStep }
   | { kind: "done",   report: Report }
 type Fit = { action: "accept" | "retry" | "drop" | "escalate", reason: string,
              scope?: Path[] }   // retry only: wider scope, deny still applies
-type Group = { action: "ticket" | "root" | "drop", ids: number[], reason: string }
+// Each item is in exactly one group. ticket takes only proven items, fix only unproven.
+type Group = { action: "ticket" | "fix" | "drop" | "escalate", ids: number[], reason: string }
 type Report = { converged: boolean, fixed: string[], unreviewed: string[],
                 escalations: string[], passes: number, gaps: string[] }
 // Promise: every commit on the branch passed the suite. Every problem ends
@@ -160,7 +171,7 @@ type Report = { converged: boolean, fixed: string[], unreviewed: string[],
 
 ### Glue
 
-The driver is the only place the modules meet. Written as one function for reading. The real driver pauses at each `author()` call, saves state to disk, and resumes on `answer`, so a run survives the agent's context being compacted. The review, plan, ticket and fit core is hardcoded glue. Only author steps are a registry.
+The driver is the only place the modules meet. Written as one function for reading. The real driver pauses at each `author()` call, saves state to disk, and resumes on `answer`, so a run survives the agent's context being compacted. The review, sort, ticket and fit core is hardcoded glue. Only author steps are a registry.
 
 ```ts
 async function cleanup(o: { suite: Command, tier: Tier, passes: number,
@@ -176,13 +187,18 @@ async function cleanup(o: { suite: Command, tier: Tier, passes: number,
     try { found = await review({ tier: o.tier, known: known.list(), base: o.base }) }
     catch (e) { gaps.push(e); break }          // a crash never counts as converged
 
-    // 1. Proven problems: fix alone, fix a shared cause, or drop.
-    const { groups } = await author({ kind: "plan", items: found.proven })
-    for (const g of groups) {
-      if (g.action === "drop") { known.add(g); continue }
-      const ticket = toTicket(g, found.proven, { base: "HEAD", suite: o.suite,
-                                                 deny: o.protected, tier: o.tier })
-      // root group: tests concatenated, checks joined with &&, scopes merged
+    // 1. Sort: each finding gets one action. The author's own fixes commit first.
+    const items = [...found.proven, ...found.unproven]
+    const { groups } = await author({ kind: "sort", items })
+    commitIfChanged(groups.filter(g => g.action === "fix")); mustPass(o.suite)
+    for (const g of groups) if (g.action === "drop") known.add(g)
+                            else if (g.action === "escalate") escalations.push(g)
+
+    // 2. Tickets. Findings that share a cause are one ticket:
+    //    tests concatenated, checks joined with &&, scopes merged.
+    for (const g of groups.filter(g => g.action === "ticket")) {
+      const ticket = toTicket(g, items, { base: "HEAD", suite: o.suite,
+                                          deny: o.protected, tier: o.tier })
       let result = await runTicket(ticket)
       let fit = await author({ kind: "fit", result })
       if (fit.action === "retry") {              // once, for a fail or a stop
@@ -197,10 +213,6 @@ async function cleanup(o: { suite: Command, tier: Tier, passes: number,
       } else if (fit.action === "escalate") escalations.push(fit)  // includes stops that need a protected file
       else known.add(fit)
     }
-
-    // 2. Unproven problems: the author edits the tree for "fix", the rest are recorded.
-    const triage = await author({ kind: "triage", items: found.unproven })
-    commitIfChanged(triage.fixes); mustPass(o.suite)
 
     // 3. Per-pass steps, such as fold.
     for (const s of STEPS.filter(s => s.when === "each pass")) await runStep(s)
@@ -251,9 +263,9 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 1. Prove every finding with a failing test. Prose findings can't be checked.
 2. Normal tier needs user-visible harm in ordinary use. Fabricated states produced fixes nobody needed.
 3. A fix must cost less complexity than its harm. This is what makes runs converge.
-4. Prefer root groups over point fixes. One redesign removes a class of bugs.
-5. Triage defaults to drop. Unproven claims are the weakest evidence.
-6. Pre-existing issues are judged against the merge-base and only triaged. They aren't the branch's to fix.
+4. Prefer one ticket for findings that share a root cause over point fixes. One redesign removes a class of bugs.
+5. Unproven findings default to drop at sort. Unproven claims are the weakest evidence.
+6. Pre-existing issues are judged against the merge-base and never become tickets. They aren't the branch's to fix.
 7. Drops get ids in known.md and reopen only with new evidence. Stops repeat findings without hiding real ones.
 8. One known.md per /build tree. Later runs, including the final root run, stay cheap.
 9. One reviewer per pass, with no merging of repeats. Convergence comes from the worth-fixing rule, not reviewer count, and runs see small changes. Unproven so far: the seeded-bug eval and escape tracking decide whether to add reviewers back.
@@ -263,7 +275,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 13. Each ticket runs in a fresh worktree, removed when it ends. The caller's checkout is never touched.
 14. Four modules: Sandbox, Ticket, Review, Driver. The human reads contracts and glue, not internals.
 15. Author steps are a registry, with simplify and fold as entries. New steps don't need new need kinds.
-16. No general pipeline. The review, plan, ticket and fit core is clearer as hardcoded glue.
+16. No general pipeline. The review, sort, ticket and fit core is clearer as hardcoded glue.
 17. Test strength is judged by counterexample fakes against the parent's glue tests. Prose can't decide it.
 18. The caller sets base. /cleanup can then run at every handoff on just that step's change.
 19. The caller passes protected paths, and findings needing them escalate. Signed-off contracts stay signed off.
@@ -271,7 +283,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 21. Run /cleanup on any change before someone relies on it, except its own fixes. One rule covers every handoff.
 22. A final /cleanup on the whole branch at the root. Per-node runs can't see cross-node problems.
 23. Keep simplify as a step. It catches quality issues review doesn't hunt for.
-24. Design notes merge into unproven. Review returns only proven and unproven, and the author handles notes in triage like any other claim.
+24. Design notes merge into unproven. Review returns only proven and unproven, and the author sorts notes like any other claim.
 25. Fit keeps one retry, with a reason and an optional wider scope, for fails and stops alike. A wrong scope is common and cheap to fix, and one retry keeps runs bounded.
 26. No escalation cap. The report shows every escalation. Hiding escalations hides work the human must do.
 27. Keep log.jsonl stats. Escape tracking and cost comparisons need them.
@@ -281,6 +293,8 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 31. Escapes are logged to log.jsonl. A problem found later in already-reviewed code is direct evidence that review missed it.
 32. The driver pauses by journal replay. state.json records every result the glue got from git, sh, review, runTicket and the author, and each CLI call replays the glue from the top. The glue stays straight-line code, at the cost of having to stay deterministic.
 33. The driver's git and sh always run at the repo root. Handling a run started in a subdirectory added paths to get wrong and bought nothing.
+34. Plan and triage merge into one sort step. Every finding, proven or not, gets one action from one list, and the author sees them together. Shared-cause tickets stay, because root-cause fixes matter most. Fix stays for unproven findings only, since a proven one has a test that a ticket gates on.
+35. A ticket's commit subject names the fix, not the bug. A one-finding ticket takes the first sentence of its fix, and a shared-cause ticket the first sentence of its reason.
 
 ## 6. Considered and rejected
 
@@ -326,7 +340,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 ### Skeleton, not yet wired
 
 - `contracts.ts`, `prompts.ts` and `driver.ts` (the glue plus journal replay), with fakes in `test/fakes/`, contract tests in `test/contracts.ts` and glue tests in `test/driver.ts`. cleanup.ts and review.ts don't use them yet.
-- Where it differs from section 3, pending review: review takes a `log` path. Report has `known`. The fit need carries its ticket. Triage answers `{ items: [{ id, action, reason }] }`, and an id left out is dropped. AuthorStep gets `needed`, and `verify` takes git instead of a dir, so replay sees every repo read. `unreviewed` lists every commit since the last finished review, which also covers a review crash.
+- Where it differs from section 3, pending review: review takes a `log` path. Report has `known`. The fit need carries its ticket. AuthorStep gets `needed`, and `verify` takes git instead of a dir, so replay sees every repo read. `unreviewed` lists every commit since the last finished review, which also covers a review crash.
 
 ### Planned, not built
 
