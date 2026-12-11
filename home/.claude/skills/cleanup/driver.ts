@@ -1,7 +1,7 @@
 // The driver's glue: the only place the modules meet. See DESIGN.md, Glue.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Report, STEPS, type Ticket, type TicketResult } from "./contracts.ts";
+import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
 
 export class Rejected extends Error {}
 
@@ -9,7 +9,7 @@ export const cleanup: Cleanup = async (o, d) => {
   const { git } = d;
   const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [];
   const drop = (text: string) => known.push({ id: `K${known.length + 1}`, text });
-  const isProtected = (f: string) => o.protected.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
+  const isProtected = (f: string) => under(f, o.protected);
   const ask = async <N extends Need>(need: N, check?: (a: Answer<N>) => string | null) => {
     const a = await d.author(need);
     const why = check?.(a);
@@ -37,6 +37,10 @@ export const cleanup: Cleanup = async (o, d) => {
     } catch (e) {
       return gaps.push(`ticket "${t.title}" crashed: ${msg(e)}`), null;
     }
+  };
+  const attempt = async (t: Ticket) => {
+    const result = await run(t);
+    return result && { result, fit: await ask({ kind: "fit", ticket: t, result }, checkFit(result)) };
   };
 
   if (git("status", "--porcelain") || !d.sh(o.suite).ok) throw new Rejected("Commit first, and the suite must pass.");
@@ -73,16 +77,14 @@ export const cleanup: Cleanup = async (o, d) => {
         escalations.push(`${ticket.title}: the fix needs protected ${ticket.scope.join(", ")}`);
         continue;
       }
-      let result = await run(ticket);
-      if (!result) continue;
-      let fit = await ask({ kind: "fit", ticket, result }, checkFit(result));
-      if (fit.action === "retry") {
-        ticket = { ...ticket, task: `${ticket.task}\n\nAn earlier attempt was sent back: ${fit.reason}`, scope: fit.scope ?? ticket.scope };
-        result = await run(ticket);
-        if (!result) continue;
-        fit = await ask({ kind: "fit", ticket, result }, checkFit(result));
-        if (fit.action === "retry") fit = { ...fit, action: result.status === "stop" ? "escalate" : "drop" }; // a second retry isn't allowed
+      let a = await attempt(ticket);
+      if (a?.fit.action === "retry") {
+        ticket = { ...ticket, task: `${ticket.task}\n\nAn earlier attempt was sent back: ${a.fit.reason}`, scope: a.fit.scope ?? ticket.scope };
+        a = await attempt(ticket);
+        if (a?.fit.action === "retry") a.fit = { ...a.fit, action: a.result.status === "stop" ? "escalate" : "drop" }; // a second retry isn't allowed
       }
+      if (!a) continue;
+      const { result, fit } = a;
       if (fit.action === "accept" && result.status === "pass") {
         try {
           git("cherry-pick", result.sha);
@@ -132,7 +134,7 @@ const toTicket = (g: Group, items: Proven[], o: Options, base: string): Ticket =
   task: g.action === "root" ? g.reason : items[0].fix,
   scope: [...new Set(items.map((p) => p.file))],
   deny: o.protected,
-  check: items.length > 1 ? items.map((p) => `(${p.check})`).join(" && ") : items[0].check,
+  check: items.map((p) => `(${p.check})`).join(" && "),
   suite: o.suite,
   test: items.map((p) => p.test).join(""),
   tier: o.tier,
@@ -164,18 +166,12 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
     if (!(e instanceof Rejected)) journal.push({ err: msg(e) }), i++;
     throw e;
   };
-  const sync = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => {
+  // Journals fn's result, or its promise's, and replays it on later calls.
+  const wrap = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => {
     if (i < journal.length) return replay() as R;
     try {
-      return record(fn(...a)) as R;
-    } catch (e) {
-      return fail(e);
-    }
-  };
-  const later = <A extends unknown[], R>(fn: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
-    if (i < journal.length) return replay() as R;
-    try {
-      return record(await fn(...a)) as R;
+      const r = fn(...a);
+      return (r instanceof Promise ? r.then(record, fail) : record(r)) as R;
     } catch (e) {
       return fail(e);
     }
@@ -189,7 +185,7 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
   };
   let need: Need;
   try {
-    need = { kind: "done", report: await cleanup(s.opts, { git: sync(live.git), sh: sync(live.sh), review: later(live.review), runTicket: later(live.runTicket), author: author as Deps["author"] }) };
+    need = { kind: "done", report: await cleanup(s.opts, { git: wrap(live.git), sh: wrap(live.sh), review: wrap(live.review), runTicket: wrap(live.runTicket), author: author as Deps["author"] }) };
   } catch (e) {
     if (!(e instanceof Pause)) throw e; // the journal isn't saved, so a rejected answer leaves no trace
     need = e.need;

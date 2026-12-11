@@ -1,7 +1,7 @@
 // A ticket whose agent makes one scripted attempt, behind the real gate.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { Ticket, TicketResult } from "../../home/.claude/skills/cleanup/contracts.ts";
+import { type Ticket, type TicketResult, under } from "../../home/.claude/skills/cleanup/contracts.ts";
 import { fakeSandbox } from "./sandbox.ts";
 
 // What the agent does: write files, stop with a proposal, or crash.
@@ -15,7 +15,6 @@ export function fakeTicket(script: AgentDoes[], sb = fakeSandbox()) {
     if (does instanceof Error) throw does;
     if ("stop" in does) return { status: "stop", proposal: does.stop };
     const tests = [...(t.test ?? "").matchAll(/^\+\+\+ b\/(.+)$/gm)].map((m) => m[1]);
-    const under = (f: string, ps: string[] = []) => ps.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
     const outside = Object.keys(does.files).filter((f) => !under(f, t.scope) || under(f, t.deny) || tests.includes(f));
     if (outside.length) return { status: "fail", reasons: [`edits outside scope: ${outside.join(", ")}`] };
     return sb.withWorktree(t.base, async (dir) => {

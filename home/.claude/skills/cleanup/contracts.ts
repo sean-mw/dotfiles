@@ -69,6 +69,8 @@ export type AuthorStep = {
   needed?: (git: Git) => boolean; // skip the step when false
   verify?: (git: Git) => string | null; // reason to reject, or null
 };
+/** f is one of paths, or inside one of them. */
+export const under = (f: Path, paths: Path[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
 const marked = (git: Git) => {
   const gone = new Set(git("ls-files", "-d").split("\n"));
   return git("ls-files", "-co", "--exclude-standard").split("\n").filter((f) => MARKED.test(f) && !gone.has(f));
@@ -80,7 +82,10 @@ export const STEPS: AuthorStep[] = [
     when: "each pass",
     instructions: FOLD,
     needed: (git) => marked(git).length > 0,
-    verify: (git) => (marked(git).length ? `Marked test files remain: ${marked(git).join(", ")}` : null),
+    verify: (git) => {
+      const m = marked(git);
+      return m.length ? `Marked test files remain: ${m.join(", ")}` : null;
+    },
   },
 ];
 export type Group = { action: "ticket" | "root" | "drop"; ids: number[]; reason: string }; // ids index the plan's items
