@@ -2,7 +2,8 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { z } from "zod@4.6.7";
-import { ANSWER, type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Unproven, type Report, STEPS, type Ticket, type TicketResult, under } from "./contracts.ts";
+import { ANSWER, type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Unproven, type Report, type Ticket, type TicketResult, under } from "./contracts.ts";
+import { STEPS } from "./steps.ts";
 
 export class Rejected extends Error {}
 

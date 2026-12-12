@@ -1,7 +1,6 @@
 // The four modules' contracts. Promises are for readers. Contract tests in
 // test/contracts.ts decide what each one means. See DESIGN.md section 3.
 import { z } from "zod@4.6.7";
-import { FOLD, SIMPLIFY } from "./prompts.ts";
 
 export type Path = string;
 export type Commit = string;
@@ -71,23 +70,6 @@ export type AuthorStep = {
 };
 /** f is one of paths, or inside one of them. */
 export const under = (f: Path, paths: Path[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
-const marked = (git: Git) => {
-  const gone = new Set(git("ls-files", "-z", "-d").split("\0"));
-  return git("ls-files", "-z", "-co", "--exclude-standard").split("\0").filter((f) => MARKED.test(f) && !gone.has(f));
-};
-export const STEPS: AuthorStep[] = [
-  { name: "Simplify the branch", when: "start", instructions: SIMPLIFY },
-  {
-    name: "Fold the cleanup tests into the suite",
-    when: "each pass",
-    instructions: FOLD,
-    needed: (git) => marked(git).length > 0,
-    verify: (git) => {
-      const m = marked(git);
-      return m.length ? `Marked test files remain: ${m.join(", ")}` : null;
-    },
-  },
-];
 // The shape each answer must have. driver.ts checks it where an answer enters, so the glue can trust the types.
 export const ANSWER = {
   // ticket: proven findings with one cause, fixed in one ticket. fix: unproven findings the author fixes in the tree.

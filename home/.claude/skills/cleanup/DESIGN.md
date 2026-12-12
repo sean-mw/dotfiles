@@ -346,7 +346,7 @@ The proof bar and the worth-fixing rule live in prompts. Tests check only their 
 
 ### Skeleton, not yet wired
 
-- `contracts.ts`, `prompts.ts` and `driver.ts` (the glue plus journal replay), with fakes in `test/fakes/`, contract tests in `test/contracts.ts` and glue tests in `test/driver.ts`. cleanup.ts and review.ts don't use them yet.
+- `contracts.ts`, `prompts.ts`, `steps.ts` (the STEPS registry) and `driver.ts` (the glue plus journal replay), with fakes in `test/fakes/`, contract tests in `test/contracts.ts` and glue tests in `test/driver.ts`. cleanup.ts and review.ts don't use them yet.
 - Where it differs from section 3, pending review: review takes a `log` path. Report has `known`. The fit need carries its ticket. AuthorStep gets `needed`, and `verify` takes git instead of a dir, so replay sees every repo read. `unreviewed` lists every commit since the last finished review, which also covers a review crash.
 
 ### Planned, not built
