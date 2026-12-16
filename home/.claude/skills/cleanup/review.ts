@@ -10,5 +10,6 @@ export type Problem = {
 };
 export type Proven = Problem & { fix: string; check: string; test: string }; // check runs the failing test the test patch adds
 export type Unproven = Problem & { reason: string; preexisting?: boolean }; // no test, design notes included
-// One reviewer, with no merging of repeats: convergence comes from the worth-fixing rule, not reviewer count./** Each test patch only adds new MARKED files, and each check fails on today's HEAD. Problems older than the merge-base with the default branch are never proven, since they aren't the branch's to fix. Only changes since base are reviewed. The caller's checkout is untouched. Appends run stats to log. Throws if the reviewer fails. */
+// One reviewer, with no merging of repeats: convergence comes from the worth-fixing rule, not reviewer count.
+/** Each test patch only adds new MARKED files, and each check fails on today's HEAD. Problems older than the merge-base with the default branch are never proven, since they aren't the branch's to fix. Only changes since base are reviewed. The caller's checkout is untouched. Appends run stats to log. Throws if the reviewer fails. */
 export type Review = (opts: { tier: Tier; known: Known[]; base: string; log: string }) => Promise<{ proven: Proven[]; unproven: Unproven[] }>;
