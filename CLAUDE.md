@@ -1,0 +1,1 @@
+- Run the tests with `bun test/contracts.ts && bun test/driver.ts`. That's the suite for /cleanup.
