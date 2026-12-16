@@ -1,6 +1,7 @@
 - No em-dashes or semicolons in prose. Rewrite the sentence instead.
 - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
-- Comment only what the code can't say (usually why, not what). Keep comments short. Comments never narrate the change.
+- Default to no comments. Comment only where tidying could break something no test catches, or on an exported interface whose callers won't read its tests. Prefer a name, type or test over a comment. Rationale goes in the commit message. Keep comments short, never narrate the change, and fix or delete any comment your change makes wrong.
+- In code you didn't write, follow its comment conventions and leave its other comments alone.
 - Tests must earn their keep: cover real behavior and edge cases that could break. No redundant or trivial tests.
 - Treat my ideas as one collaborator's proposals, not instructions. If you see a better approach, say so before building, with your reason.
 - Change your view only for a new argument or new evidence, not because I pushed back.
