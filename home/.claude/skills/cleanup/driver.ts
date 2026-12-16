@@ -28,7 +28,7 @@ export const cleanup: Cleanup = async (o, d) => {
     ...git("diff", "-z", "--name-only", "--no-renames", "HEAD").split("\0"),
     ...git("ls-files", "-z", "-o", "--exclude-standard").split("\0"),
   ].filter(Boolean);
-  // Commits the author's edits. Rejects before any change, so the need stays pending.
+  // Rejects before any change, so the need stays pending.
   const commit = (message: string) => {
     const files = changed();
     if (!files.length) return;
@@ -78,7 +78,7 @@ export const cleanup: Cleanup = async (o, d) => {
     }
     reviewed = before;
 
-    // 1. Sort: each finding gets one action. The author's own fixes commit before any ticket runs.
+    // Sort: each finding gets one action. The author's own fixes commit before any ticket runs.
     const reopened = <F extends Finding>(p: F): F => (p.reopens ? { ...p, reopens: { ...p.reopens, known: known.find((k) => k.id === p.reopens?.id)?.text } } : p);
     const items: Finding[] = [...found.proven, ...found.unproven].map(reopened);
     const { groups } = items.length ? await ask({ kind: "sort", items }, (a) => checkSort(a.groups, items)) : { groups: [] };
@@ -94,7 +94,7 @@ export const cleanup: Cleanup = async (o, d) => {
       }
     }
 
-    // 2. Tickets: one per group, so findings that share a cause get one fix with all their tests.
+    // Tickets: one per group, so findings that share a cause get one fix with all their tests.
     for (const g of groups.filter((g) => g.action === "ticket")) {
       let ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
       if (ticket.scope.every(isProtected)) {
@@ -121,7 +121,6 @@ export const cleanup: Cleanup = async (o, d) => {
       else drop(ticket.title, `at fit, ${fit.reason}`);
     }
 
-    // 3. Per-pass steps, such as fold.
     for (const s of STEPS.filter((s) => s.when === "each pass")) await runStep(s);
 
     if (git("rev-parse", "HEAD") === before) return done(!gaps.length);
@@ -181,7 +180,6 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
     if (!(e instanceof Rejected)) journal.push({ err: msg(e) }), i++;
     throw e;
   };
-  // Journals fn's result, or its promise's, and replays it on later calls.
   const wrap = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => {
     if (i < journal.length) return replay() as R;
     try {

@@ -1,4 +1,3 @@
-// Shared by the skeleton's tests: a temp repo and a tiny case runner.
 import { execSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

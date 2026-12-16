@@ -1,4 +1,3 @@
-// The author steps the driver runs. Each one is an AuthorStep (contracts.ts).
 import { type AuthorStep, type Git, MARKED } from "./contracts.ts";
 import { FOLD, SIMPLIFY } from "./prompts.ts";
 

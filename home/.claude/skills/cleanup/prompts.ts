@@ -1,6 +1,3 @@
-// The rule texts agents get. Trial runs prove the rules. Tests check only
-// their mechanical backstops: patches add only marked files, each finding lands
-// in exactly one group, and the gate needs check and suite green on the commit alone.
 import type { Known, Tier } from "./contracts.ts";
 
 // Normal tier asks for real-use harm, since fabricated states produced fixes nobody needed.

@@ -66,10 +66,9 @@ export type AuthorStep = {
   name: string; // also the commit subject
   when: "start" | "each pass";
   instructions: string;
-  needed?: (git: Git) => boolean; // skip the step when false
+  needed?: (git: Git) => boolean;
   verify?: (git: Git) => string | null; // reason to reject, or null
 };
-/** f is one of paths, or inside one of them. */
 export const under = (f: Path, paths: Path[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
 // The shape each answer must have. driver.ts checks it where an answer enters, so the glue can trust the types.
 export const ANSWER = {

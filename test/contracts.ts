@@ -1,6 +1,5 @@
 // Contract tests, one per promise clause. Each suite takes a factory, so the
-// same tests run against the fakes now and the real modules later. Run with
-// `bun test/contracts.ts`.
+// same tests run against the fakes now and the real modules later.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { GitError, type Review, type RunTicket, type Sandbox, type Ticket } from "../home/.claude/skills/cleanup/contracts.ts";

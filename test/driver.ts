@@ -1,5 +1,3 @@
-// Glue tests for home/.claude/skills/cleanup/driver.ts, against the fakes.
-// Run with `bun test/driver.ts`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Need, Options, Report, Unproven } from "../home/.claude/skills/cleanup/contracts.ts";
