@@ -1,5 +1,3 @@
-// The driver's glue: the only place the modules meet. A pass is one review of
-// everything since base, then sort, tickets, fit and the per-pass steps.
 import { z } from "zod";
 import { STALE, type Tier } from "./prompts.ts";
 import type { Known, Problem, Proven, Review, Unproven } from "./review.ts";
