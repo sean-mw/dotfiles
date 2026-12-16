@@ -50,6 +50,7 @@ export type Options = {
   passes: number;
   base: string;
   protected: string[];
+  known: Known[];
   log: string;
   setup?: string;
 };
@@ -67,7 +68,7 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
   const root = d.git(".", "rev-parse", "--show-toplevel");
   const git: Git = (...a) => d.git(root, ...a);
   const sh = (cmd: string) => d.sh(cmd, root);
-  const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [];
+  const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [...o.known];
   const remember = (text: string) => known.push({ id: `K${known.length + 1}`, text });
   const drop = (what: string, why: string) => remember(`${what} Dropped: ${why}`);
   const escalate = (what: string, why: string) => (escalations.push(`${what}: ${why}`), remember(`${what} Escalated: ${why}`));

@@ -34,7 +34,7 @@ function live(s: Script) {
   return { git: sb.git, sh: sb.sh, review: fakeReview(s.said), runTicket: fakeTicket(s.agent ?? []) };
 }
 const options = (o: Partial<Options> = {}): Options =>
-  ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
+  ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], known: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
 async function go(s: Script) {
   repo();
   if (s.cwd) sh(`mkdir -p ${s.cwd}`), process.chdir(s.cwd);

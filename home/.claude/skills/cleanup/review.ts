@@ -11,3 +11,7 @@ export type Problem = {
 export type Proven = Problem & { fix: string; check: string; test: string };
 export type Unproven = Problem & { reason: string; preexisting?: boolean };
 export type Review = (opts: { tier: Tier; known: Known[]; base: string; log: string }) => Promise<{ proven: Proven[]; unproven: Unproven[] }>;
+
+export const review: Review = () => {
+  throw new Error("not built");
+};

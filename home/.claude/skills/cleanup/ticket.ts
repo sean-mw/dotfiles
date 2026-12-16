@@ -19,3 +19,7 @@ export type TicketResult =
   | { status: "fail"; reasons: string[] };
 /** A pass is one commit on base that touches only scope (minus deny) and the test, and passes check and suite. */
 export type RunTicket = (t: Ticket) => Promise<TicketResult>;
+
+export const runTicket: RunTicket = () => {
+  throw new Error("not built");
+};

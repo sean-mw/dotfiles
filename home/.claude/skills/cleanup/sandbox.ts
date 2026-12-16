@@ -12,3 +12,8 @@ export type Sandbox = {
     deny?: (tool: string, input: unknown) => string | null;
   }): Promise<z.infer<S> | "timeout">;
 };
+
+const notBuilt = (): never => {
+  throw new Error("not built");
+};
+export const sandbox: Sandbox = { withWorktree: notBuilt, sh: notBuilt, git: notBuilt, ask: notBuilt };
