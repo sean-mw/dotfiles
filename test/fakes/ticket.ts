@@ -1,7 +1,8 @@
 // A ticket whose agent makes one scripted attempt, behind the real gate.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { type Ticket, type TicketResult, under } from "../../home/.claude/skills/cleanup/contracts.ts";
+import { under } from "../../home/.claude/skills/cleanup/driver.ts";
+import type { Ticket, TicketResult } from "../../home/.claude/skills/cleanup/ticket.ts";
 import { fakeSandbox } from "./sandbox.ts";
 
 // What the agent does: write files, stop with a proposal, or crash.

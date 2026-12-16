@@ -1,7 +1,7 @@
 // Real git and sh in throwaway worktrees, with ask scripted.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { GitError, type Sandbox } from "../../home/.claude/skills/cleanup/contracts.ts";
+import { GitError, type Sandbox } from "../../home/.claude/skills/cleanup/sandbox.ts";
 import { tmp } from "../harness.ts";
 
 // Each ask takes the next answer: a value, "timeout", or an Error to throw.

@@ -1,7 +1,7 @@
 // A review whose reviewer says scripted things, behind the real proof checks.
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { MARKED, type Problem, type Review, type Unproven } from "../../home/.claude/skills/cleanup/contracts.ts";
+import { MARKED, type Problem, type Review, type Unproven } from "../../home/.claude/skills/cleanup/review.ts";
 import { fakeSandbox } from "./sandbox.ts";
 
 // A claim the reviewer would prove with the given test file and check.

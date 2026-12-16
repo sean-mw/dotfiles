@@ -17,6 +17,8 @@ export function repo(files: Record<string, string> = { "a.txt": "bug\n", "b.txt"
 // Everything about the caller's checkout a module must leave alone.
 export const checkout = () => sh("git rev-parse HEAD && git status --porcelain --untracked-files=all && git diff && git worktree list");
 
+export type Case = [string, () => Promise<void>];
+
 export function assert(ok: unknown, msg = "assertion failed"): asserts ok {
   if (!ok) throw new Error(msg);
 }
@@ -28,7 +30,7 @@ export async function throws(fn: () => Promise<unknown>, type: Function = Error)
   }
   throw new Error("expected a throw");
 }
-export async function run(cases: [string, () => Promise<void>][]) {
+export async function run(cases: Case[]) {
   let failed = 0;
   for (const [name, fn] of cases) {
     try {

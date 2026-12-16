@@ -1,12 +1,75 @@
 // The driver's glue: the only place the modules meet. A pass is one review of
 // everything since base, then sort, tickets, fit and the per-pass steps.
-import { type Answer, type Cleanup, type Deps, type Fit, type Group, type Known, type Need, type Options, type Problem, type Proven, type Unproven, type Report, type Ticket, type TicketResult, under } from "./contracts.ts";
-import { STALE } from "./prompts.ts";
+import { z } from "zod@4.6.7";
+import { STALE, type Tier } from "./prompts.ts";
+import type { Known, Problem, Proven, Review, Unproven } from "./review.ts";
 import { STEPS } from "./steps.ts";
+import type { RunTicket, Ticket, TicketResult } from "./ticket.ts";
+
+export type Git = (...args: string[]) => string; // at the repo root
+export type AuthorStep = {
+  name: string; // also the commit subject
+  when: "start" | "each pass";
+  instructions: string;
+  needed?: (git: Git) => boolean;
+  verify?: (git: Git) => string | null; // reason to reject, or null
+};
+export const under = (f: string, paths: string[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
+// The shape each answer must have, checked where it enters, so the glue can trust the types.
+export const ANSWER = {
+  // Sort: the author's one action per finding. ticket: proven findings with one cause, fixed in one ticket.
+  // fix: unproven findings the author fixes in the tree. escalate: the human decides. ids index the sort's items.
+  sort: z.object({ groups: z.array(z.object({
+    action: z.enum(["ticket", "fix", "drop", "escalate"]),
+    ids: z.array(z.number().int().nonnegative()),
+    reason: z.string().describe("One line. fix: file:line  what changed, since it becomes the commit message. drop: why the harm doesn't justify a fix."),
+  })) }),
+  // Fit: the author's read of a ticket's result.
+  fit: z.object({
+    action: z.enum(["accept", "retry", "drop", "escalate"]),
+    reason: z.string().describe("One line."),
+    scope: z.array(z.string()).optional().describe("On retry, the rerun's scope, if the right fix needs files outside the ticket's. Protected paths stay denied."),
+  }),
+  step: z.object({}),
+};
+export type Group = z.infer<typeof ANSWER.sort>["groups"][number];
+export type Fit = z.infer<typeof ANSWER.fit>;
+export type Report = {
+  converged: boolean;
+  fixed: string[];
+  unreviewed: string[]; // commits no later pass reviewed: "look at it yourself"
+  escalations: string[];
+  known: Known[]; // every drop and escalation, for known.md
+  passes: number;
+  gaps: string[];
+};
+export type Need =
+  | { kind: "sort"; items: (Proven | Unproven)[] }
+  | { kind: "fit"; ticket: Ticket; result: TicketResult }
+  | { kind: "step"; step: AuthorStep; base: string } // base: what simplify reads the diff from
+  | { kind: "done"; report: Report; base: string }; // base: what the size check reads the diff from
+export type Answer<N extends Need> = { sort: { groups: Group[] }; fit: Fit; step: {}; done: never }[N["kind"]];
+export type Options = {
+  suite: string;
+  tier: Tier;
+  passes: number; // a safety net, not how runs converge: that is deciding what's worth fixing
+  base: string;
+  protected: string[]; // signed-off files no fix may edit
+  log: string; // review's log.jsonl, for escape tracking and cost comparisons
+  setup?: string;
+};
+export type Deps = {
+  git: Git;
+  sh: (cmd: string) => { ok: boolean; out: string }; // at the repo root
+  review: Review;
+  runTicket: RunTicket;
+  author: <N extends Need>(need: N) => Promise<Answer<N>>;
+};
 
 export class Rejected extends Error {}
 
-export const cleanup: Cleanup = async (o, d) => {
+/** Every commit cleanup makes passed the suite. Every problem ends fixed, dropped or escalated. Every escalation is listed, and drops and escalations are known. A crashed ticket is escalated. A ticket retries at most once. No commit cleanup makes edits a protected path. converged is true only if the last pass changed nothing and nothing crashed. unreviewed lists every commit cleanup made that no later review saw. A bad answer throws Rejected before any change, so its need stays pending. */
+export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
   const { git } = d;
   const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [];
   const remember = (text: string) => known.push({ id: `K${known.length + 1}`, text });

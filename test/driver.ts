@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Need, Options, Report, Unproven } from "../home/.claude/skills/cleanup/contracts.ts";
+import type { Need, Options, Report } from "../home/.claude/skills/cleanup/driver.ts";
+import type { Unproven } from "../home/.claude/skills/cleanup/review.ts";
 import { cleanup, Rejected } from "../home/.claude/skills/cleanup/driver.ts";
 import { drive } from "../home/.claude/skills/cleanup/replay.ts";
 import { type Claim, fakeReview, type Said } from "./fakes/review.ts";

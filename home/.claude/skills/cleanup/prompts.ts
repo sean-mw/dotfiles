@@ -1,10 +1,11 @@
-import type { Known, Tier } from "./contracts.ts";
+import type { Known } from "./review.ts";
 
 // Normal tier asks for real-use harm, since fabricated states produced fixes nobody needed.
 export const BAR = {
   normal: "Prove only a finding that matters: a user-visible failure in ordinary use, such as wrong output, lost data, or a command that errors or hangs. Leave cosmetic issues, rare inputs, wording and hygiene unproven. Each test must drive the code the way it's really used: through its real entry points (a CLI, an API, an exported function), with input and dependency behavior that real use produces. A mock is fine if it behaves like the real dependency. Every state a test sets up, including what a mock or stand-in does, must be one real use produces. So no faked crash mid-run, planted lock file, impossible input, or dependency that fails once and then passes. When in doubt, write no test and leave the finding unproven.",
   high: "Prove only a finding that does real harm, though rarer inputs count. Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
 };
+export type Tier = keyof typeof BAR;
 // The worth-fixing rule, given to the author at every judgment. It is what makes runs converge.
 export const OWN = "You are the author and own fit and intent. A fix must cost less complexity than the harm it prevents, and fit the codebase cleanly, so never add tech debt or a special case to make a check pass. Fix the root of a problem: prefer one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
 // known.md keeps a drop's reason, so it must not lean on ids that mean nothing next pass.

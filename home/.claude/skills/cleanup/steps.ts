@@ -1,4 +1,5 @@
-import { type AuthorStep, type Git, MARKED } from "./contracts.ts";
+import type { AuthorStep, Git } from "./driver.ts";
+import { MARKED } from "./review.ts";
 import { FOLD, SIMPLIFY } from "./prompts.ts";
 
 const marked = (git: Git) => {
