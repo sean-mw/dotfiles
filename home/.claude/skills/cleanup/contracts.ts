@@ -1,6 +1,3 @@
-// The four modules' contracts. Promises are for readers. What a promise means is
-// decided by its contract test in test/contracts.ts, and a test's strength by
-// counterexample fakes (COUNTEREXAMPLE in prompts.ts), never by this prose.
 import { z } from "zod@4.6.7";
 
 export type Path = string;
