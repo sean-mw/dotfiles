@@ -1,1 +1,0 @@
-- Run the suite with `bun run test`. It type-checks, then runs /cleanup's tests.
