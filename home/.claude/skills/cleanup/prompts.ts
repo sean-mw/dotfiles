@@ -11,7 +11,6 @@ export const OWN = "You are the author and own fit and intent. A fix must cost l
 export const DROP = "A drop's reason stands alone: name what it duplicates by its summary, never by its id.";
 export const REOPENED = "An item with reopens was dropped or escalated before, as reopens.known says, and a reviewer raised it again with new evidence. Judge it on that evidence.";
 
-// ── Author ──
 export const WRITING = "Edit the prose files listed below to follow the writing rules in CLAUDE.md and to name the actor: \"The config is loaded at startup\" becomes \"Claude Code loads the config at startup.\" Reword a sentence only to fix a rule it breaks. Keep every claim, condition and number. In instructions to a model, words like must, never, only, unless and when carry the meaning, so keep them and their order. Don't touch code blocks, frontmatter, commands, paths or quotes. Finish with a list of what you changed and which rule each change fixes.";
 export const SIMPLIFY = `Run the simplify skill on the diff since base, which this need gives, not against the default branch. If the branch changed prose files, spawn a general-purpose agent with those files and these instructions: "${WRITING}" Read the resulting diff against the goal and intent, and undo any change that doesn't fit or loses meaning. Don't commit. The script checks the suite and commits. ${OWN}`;
 export const SORT = `The review found these problems. An item with a test is proven: check runs the test in the patch at test. The rest are unproven, design notes included. Put each item, by its index, in exactly one group. ticket: proven items only. Findings that share a cause go in one ticket, which fixes the cause and gets all their tests. Prefer that wherever a cause covers several findings. Start a multi-item ticket's reason with a sentence naming the fix, since it becomes the commit subject. fix: unproven items only, when the fix is tiny and clearly removes real harm. Fix them in the working tree now, without committing. drop: the harm doesn't justify the complexity of a fix, such as a niche edge case or a note a ticket already covers. Unproven items default to drop. escalate: it could cause data loss, a security hole or wrong results and you can't judge it, or the fix needs the user. An item marked preexisting predates the branch: drop it unless the fix is small and in a file the branch already changes. A bigger one is an escalation that suggests a follow-up, never part of this branch. ${DROP} ${REOPENED} Put a reopened item in a ticket with new findings that share its cause. The script checks the suite and commits your fixes. ${OWN}`;
@@ -22,7 +21,6 @@ export const REPORT = "Converged: yes, or no and why.\nFixed:\n  file:line  what
 export const DONE = `The run is over. Read the whole diff since base, which this need gives. If it mixes unrelated changes or is too big to review in one sitting, add an escalation for splitting it. Then write the report in this format, listing every escalation and naming every gap, including a hit pass cap:\n${REPORT}\nDon't push. End the run at the report without waiting for a reply.`;
 export const COUNTEREXAMPLE = "Judge a contract test's strength only by counterexample, never by its prose. It is too weak if a fake passes it but makes the parent glue's tests fail. It is too strict if a fake fails it but passes every glue test. At the root, end-to-end tests play the glue's role. Add each counterexample fake as a new file with a cleanup-N marker, beside the fakes it challenges.";
 
-// ── Review ──
 // mergeBase is where the branch starts. Older defects aren't the branch's to fix, so they come back marked preexisting.
 export const FINDER = (o: { tier: Tier; base: string; mergeBase: string; known: Known[] }) =>
   `Run the code-review skill with args ${o.tier === "high" ? "high" : "medium"} on the diff from ${o.base} to HEAD. Never pass --fix or --comment. Only report: don't modify, create or commit any file. Report bugs as findings, and design problems as design feedback with its evidence. You may report a defect that predates ${o.mergeBase}, where the branch starts, marked preexisting.${o.known.length ? ` These issues are already judged, so leave them out unless you have new evidence: it's more severe than judged, a simpler fix exists, or it shares a root cause with a new finding. Then report it with reopens.\n${o.known.map((k) => `${k.id} ${k.text}`).join("\n")}` : ""}`;
@@ -30,7 +28,7 @@ export const FINDER = (o: { tier: Tier; base: string; mergeBase: string; known: 
 export const PROVER = (o: { tier: Tier; base: string; list: string }) =>
   `A review of the diff from ${o.base} to HEAD reported these findings:\n${o.list}\n\nFor each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[o.tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number, and why you left each other finding unproven.`;
 // Descriptions for the finder's and prover's answer schemas.
-export const FIELDS = {
+export const REVIEW_FIELDS = {
   findings: "Bugs. Empty if you found none.",
   design: "Design feedback. Empty if you have none.",
   file: "Repo-relative path of the file with the defect.",
@@ -50,7 +48,6 @@ export const FIELDS = {
   unprovenReason: "A few words.",
 };
 
-// ── Ticket ──
 // Given to a ticket's agent after the ticket itself.
 export const TICKET = "Make the check pass without editing it, and keep the suite green. Fix causes, not symptoms: no special cases, hardcoded values or skipped checks. You can read any file, edit or create only the files in scope, and run only the check and the suite, one at a time. If the clean change needs something outside scope, or the check itself looks wrong, stop and say what should change instead of working around it. If earlier attempts' transcripts are linked, read them before repeating an approach.";
 // Tickets run one after another, so a task written at review can quote code an earlier ticket changed.

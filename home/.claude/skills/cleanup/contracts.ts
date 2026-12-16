@@ -6,8 +6,8 @@ export type Command = string;
 export type Patch = string;
 export type Tier = "normal" | "high";
 
-// ── Sandbox ── lib/sandbox.ts. Every call runs in the caller's checkout, the process cwd, unless given a cwd.
 export class GitError extends Error {}
+/** Every call runs in the caller's checkout, the process cwd, unless given a cwd. */
 export type Sandbox = {
   /** The caller's checkout is unchanged afterwards, even if fn throws. Commits made inside the worktree outlive it. */
   withWorktree<T>(base: Commit, fn: (dir: Path) => Promise<T>, opts?: { setup?: Command }): Promise<T>;
@@ -23,7 +23,6 @@ export type Sandbox = {
   }): Promise<z.infer<S> | "timeout">;
 };
 
-// ── Ticket ── lib/ticket
 // One fix for proven findings that share a cause, made by an agent in a fresh worktree and gated by their tests and the suite.
 export type Ticket = {
   title: string; // becomes the commit subject, so it names the fix
@@ -44,7 +43,6 @@ export type TicketResult =
 /** A pass commit's parent is base. It changes only scope files outside deny, plus the test's files, keeps the test exactly as given, and check and suite both pass on it alone. Throws on a setup or agent crash. */
 export type RunTicket = (t: Ticket) => Promise<TicketResult>;
 
-// ── Review ── cleanup/review.ts
 export const MARKED = /[._-]cleanup[-_]\d/; // a test file review added, until fold moves it
 export type Known = { id: string; text: string }; // a dropped or escalated item, already judged: review raises it again only with new evidence
 export type Problem = {
@@ -60,7 +58,6 @@ export type Unproven = Problem & { reason: string; preexisting?: boolean }; // n
 /** Each test patch only adds new MARKED files, and each check fails on today's HEAD. Problems older than the merge-base with the default branch are never proven, since they aren't the branch's to fix. Only changes since base are reviewed. The caller's checkout is untouched. Appends run stats to log. Throws if the reviewer fails. */
 export type Review = (opts: { tier: Tier; known: Known[]; base: Commit; log: Path }) => Promise<{ proven: Proven[]; unproven: Unproven[] }>;
 
-// ── Driver ── cleanup/driver.ts (what the author agent sees)
 export type Git = (...args: string[]) => string; // at the repo root
 export type AuthorStep = {
   name: string; // also the commit subject
