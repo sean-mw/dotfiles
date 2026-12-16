@@ -1,0 +1,1 @@
+- Run the tests with `bun test/ticket.ts && bun test/review.ts && bun test/cleanup.ts && bun test/contracts.ts && bun test/driver.ts`. That's the suite for /cleanup.
