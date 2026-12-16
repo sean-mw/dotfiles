@@ -17,7 +17,6 @@ const unproven = (n: number, file = "b.txt"): Unproven => ({ file, line: 1, summ
 const fix = (...files: string[]): AgentDoes => ({ files: Object.fromEntries(files.map((f) => [f, "fixed\n"])) });
 const FOLD = "Fold the cleanup tests into the suite";
 
-// The author takes answer's reply, or else accepts everything and folds.
 function author(answer: (need: any) => unknown, needs: string[]) {
   return async (need: Need): Promise<any> => {
     needs.push(need.kind === "step" ? need.step.when : need.kind);
@@ -29,15 +28,16 @@ function author(answer: (need: any) => unknown, needs: string[]) {
     return {};
   };
 }
-type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown };
+type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown; cwd?: string };
 function live(s: Script) {
   const sb = fakeSandbox();
-  return { git: (...a: string[]) => sb.git(".", ...a), sh: (c: string) => sb.sh(c, "."), review: fakeReview(s.said), runTicket: fakeTicket(s.agent ?? []) };
+  return { git: sb.git, sh: sb.sh, review: fakeReview(s.said), runTicket: fakeTicket(s.agent ?? []) };
 }
 const options = (o: Partial<Options> = {}): Options =>
   ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
 async function go(s: Script) {
   repo();
+  if (s.cwd) sh(`mkdir -p ${s.cwd}`), process.chdir(s.cwd);
   const needs: string[] = [];
   const deps = live(s);
   const report: Report = await cleanup(options(s.opts), { ...deps, author: author(s.answer ?? (() => undefined), needs) });
@@ -121,16 +121,21 @@ await run([
       await rejects({ said: [{ unproven: [unproven(0)] }], opts: { protected: ["b.txt"] }, answer: fixIt });
     }
   }],
-  ["steps run at start and each pass, and a step that fails verify is rejected", async () => {
+  ["steps run at start and each pass, and a step whose reject check fails is rejected", async () => {
     const r = await go({ said: [{ proven: [claim(1)] }, { proven: [claim(2, "b.txt")] }, {}], agent: [fix("a.txt"), fix("b.txt")] });
     assert(r.needs.join() === "start,sort,fit,each pass,sort,fit,each pass", r.needs.join());
     await rejects({ said: [{ proven: [claim(1)] }], agent: [fix("a.txt")], answer: (n) => (n.kind === "step" ? {} : undefined) });
   }],
+  ["a run started in a subdirectory runs the suite and commits at the repo root", async () => {
+    const answer = (n: Need) => (n.kind === "sort" ? (sh("echo x > ../c.txt"), { groups: [{ action: "fix", ids: [0], reason: "c.txt:1 add" }] }) : undefined);
+    const r = await go({ said: [{ unproven: [unproven(0)] }, {}], opts: { suite: "test -e a.txt" }, answer, cwd: "sub" });
+    assert(r.log[0] === "c.txt:1 add" && r.converged, JSON.stringify(r));
+  }],
   ["a run pauses at each need and resumes from state.json without redoing a call, outside the repo", async () => {
     repo();
     const deps = live({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")] });
-    await throws(() => drive(".cleanup-run", deps, { start: options() }), Rejected); // its state.json would get committed
-    const dir = resolve(tmp("run"), "new"); // start makes DIR
+    await throws(() => drive(".cleanup-run", deps, { start: options() }), Rejected);
+    const dir = resolve(tmp("run"), "new");
     const kinds: string[] = [];
     const step = async (input: object) => kinds.push((await drive(dir, deps, input)).kind);
     await step({ start: options() });
@@ -139,7 +144,7 @@ await run([
     await step({ answer: { groups: [{ action: "ticket", ids: [0], reason: "worth it" }] } });
     await step({ answer: { action: "accept", reason: "fits" } });
     const state = readFileSync(resolve(dir, "state.json"), "utf8");
-    await throws(() => drive(dir, deps, { answer: {} }), Rejected); // the marked file is still there
+    await throws(() => drive(dir, deps, { answer: {} }), Rejected);
     assert(readFileSync(resolve(dir, "state.json"), "utf8") === state, "a rejected answer changed state.json");
     sh("git mv t1.cleanup-1.sh t1.sh");
     await step({ answer: {} });

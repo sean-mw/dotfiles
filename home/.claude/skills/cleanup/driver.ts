@@ -2,20 +2,19 @@ import { z } from "zod";
 import { STALE, type Tier } from "./prompts.ts";
 import type { Known, Problem, Proven, Review, Unproven } from "./review.ts";
 import { STEPS } from "./steps.ts";
+import type { Sandbox } from "./sandbox.ts";
 import type { RunTicket, Ticket, TicketResult } from "./ticket.ts";
 
-export type Git = (...args: string[]) => string; // at the repo root
+export type Git = (...args: string[]) => string;
 export type AuthorStep = {
-  name: string; // also the commit subject
+  name: string;
   when: "start" | "each pass";
   instructions: string;
   needed?: (git: Git) => boolean;
-  verify?: (git: Git) => string | null; // reason to reject, or null
+  reject?: (git: Git) => string | null;
 };
 export const under = (f: string, paths: string[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
-// Each answer is checked against these where it enters, so the code past it can trust the types.
 export const ANSWER = {
-  // ids index the sort's items.
   sort: z.object({ groups: z.array(z.object({
     action: z.enum(["ticket", "fix", "drop", "escalate"]),
     ids: z.array(z.number().int().nonnegative()),
@@ -33,30 +32,30 @@ export type Fit = z.infer<typeof ANSWER.fit>;
 export type Report = {
   converged: boolean;
   fixed: string[];
-  unreviewed: string[]; // commits no later pass reviewed: "look at it yourself"
+  unreviewed: string[];
   escalations: string[];
-  known: Known[]; // every drop and escalation, for known.md
+  known: Known[];
   passes: number;
   gaps: string[];
 };
 export type Need =
   | { kind: "sort"; items: (Proven | Unproven)[] }
   | { kind: "fit"; ticket: Ticket; result: TicketResult }
-  | { kind: "step"; step: AuthorStep; base: string } // base: what simplify reads the diff from
-  | { kind: "done"; report: Report; base: string }; // base: what the size check reads the diff from
+  | { kind: "step"; step: AuthorStep; base: string }
+  | { kind: "done"; report: Report; base: string };
 export type Answer<N extends Need> = { sort: { groups: Group[] }; fit: Fit; step: {}; done: never }[N["kind"]];
 export type Options = {
   suite: string;
   tier: Tier;
-  passes: number; // a safety net, not how runs converge: that is deciding what's worth fixing
+  passes: number;
   base: string;
-  protected: string[]; // files no fix may edit
-  log: string; // review's log.jsonl
+  protected: string[];
+  log: string;
   setup?: string;
 };
 export type Deps = {
-  git: Git;
-  sh: (cmd: string) => { ok: boolean; out: string }; // at the repo root
+  git: Sandbox["git"];
+  sh: Sandbox["sh"];
   review: Review;
   runTicket: RunTicket;
   author: <N extends Need>(need: N) => Promise<Answer<N>>;
@@ -64,13 +63,13 @@ export type Deps = {
 
 export class Rejected extends Error {}
 
-/** Every commit cleanup makes passed the suite. Every problem ends fixed, dropped or escalated. Every escalation is listed, and drops and escalations are known. A crashed ticket is escalated. A ticket retries at most once. No commit cleanup makes edits a protected path. converged is true only if the last pass changed nothing and nothing crashed. unreviewed lists every commit cleanup made that no later review saw. A bad answer throws Rejected before any change, so its need stays pending. */
 export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
-  const { git } = d;
+  const root = d.git(".", "rev-parse", "--show-toplevel");
+  const git: Git = (...a) => d.git(root, ...a);
+  const sh = (cmd: string) => d.sh(cmd, root);
   const fixed: string[] = [], escalations: string[] = [], gaps: string[] = [], known: Known[] = [];
   const remember = (text: string) => known.push({ id: `K${known.length + 1}`, text });
   const drop = (what: string, why: string) => remember(`${what} Dropped: ${why}`);
-  // Escalations are known too, so later passes don't raise them again without new evidence.
   const escalate = (what: string, why: string) => (escalations.push(`${what}: ${why}`), remember(`${what} Escalated: ${why}`));
   const isProtected = (f: string) => under(f, o.protected);
   const ask = async <N extends Need>(need: N, check?: (a: Answer<N>) => string | null) => {
@@ -79,31 +78,28 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
     if (why) throw new Rejected(why);
     return a;
   };
-  // --no-renames keeps a moved file's old path.
   const changed = () => [
     ...git("diff", "-z", "--name-only", "--no-renames", "HEAD").split("\0"),
     ...git("ls-files", "-z", "-o", "--exclude-standard").split("\0"),
   ].filter(Boolean);
-  // Rejects before any change, so the need stays pending.
   const commit = (message: string) => {
     const files = changed();
     if (!files.length) return;
     if (files.some(isProtected)) throw new Rejected(`Protected paths can't change: ${files.filter(isProtected).join(", ")}`);
-    const suite = d.sh(o.suite);
+    const suite = sh(o.suite);
     if (!suite.ok) throw new Rejected(`The suite fails, so nothing was committed:\n${suite.out}`);
     git("add", "-A");
     git("commit", "-qm", message);
   };
   const runStep = async (s: (typeof STEPS)[number]) => {
     if (s.needed && !s.needed(git)) return;
-    await ask({ kind: "step", step: s, base: o.base }, () => s.verify?.(git) ?? null);
+    await ask({ kind: "step", step: s, base: o.base }, () => s.reject?.(git) ?? null);
     commit(s.name);
   };
   const run = async (t: Ticket): Promise<TicketResult | null> => {
     try {
       return await d.runTicket(t);
     } catch (e) {
-      // Its findings still need an end, and only the human is left to decide them.
       escalate(t.title, `its ticket crashed: ${msg(e)}`);
       return gaps.push(`ticket "${t.title}" crashed: ${msg(e)}`), null;
     }
@@ -113,26 +109,25 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
     return result && { result, fit: await ask({ kind: "fit", ticket: t, result }, checkFit(result)) };
   };
 
-  if (git("status", "--porcelain") || !d.sh(o.suite).ok) throw new Rejected("Commit first, and the suite must pass.");
-  let reviewed = git("rev-parse", "HEAD"); // HEAD as the last finished review saw it
+  if (git("status", "--porcelain") || !sh(o.suite).ok) throw new Rejected("Commit first, and the suite must pass.");
+  let lastReviewed = git("rev-parse", "HEAD");
   for (const s of STEPS.filter((s) => s.when === "start")) await runStep(s);
   let pass = 0;
   const done = (converged: boolean): Report => ({
     converged, fixed, escalations, known, passes: pass, gaps,
-    unreviewed: git("log", "--format=%s", `${reviewed}..HEAD`).split("\n").filter(Boolean),
+    unreviewed: git("log", "--format=%s", `${lastReviewed}..HEAD`).split("\n").filter(Boolean),
   });
   while (pass < o.passes) {
     pass++;
     const before = git("rev-parse", "HEAD");
     let found;
-    // Fixes are new code, so every pass reviews all of base..HEAD.
     try {
       found = await d.review({ tier: o.tier, known: [...known], base: o.base, log: o.log });
     } catch (e) {
       gaps.push(`review crashed on pass ${pass}: ${msg(e)}`);
       break;
     }
-    reviewed = before;
+    lastReviewed = before;
 
     const reopened = <F extends Finding>(p: F): F => (p.reopens ? { ...p, reopens: { ...p.reopens, known: known.find((k) => k.id === p.reopens?.id)?.text } } : p);
     const items: Finding[] = [...found.proven, ...found.unproven].map(reopened);
@@ -159,8 +154,7 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
       if (a?.fit.action === "retry") {
         ticket = { ...ticket, task: `${ticket.task}\n\nAn earlier attempt was sent back: ${a.fit.reason}`, scope: a.fit.scope ?? ticket.scope };
         a = await attempt(ticket);
-        if (a?.fit.action === "retry") a.fit = { ...a.fit, action: a.result.status === "stop" ? "escalate" : "drop" }; // one retry keeps runs bounded
-      }
+        if (a?.fit.action === "retry") a.fit = { ...a.fit, action: a.result.status === "stop" ? "escalate" : "drop" };      }
       if (!a) continue;
       const { result, fit } = a;
       if (fit.action === "accept" && result.status === "pass") {
@@ -179,7 +173,7 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
 
     if (git("rev-parse", "HEAD") === before) return done(!gaps.length);
   }
-  return done(false); // the cap or a crash
+  return done(false);
 };
 
 export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -194,7 +188,6 @@ const checkSort = (groups: Group[], items: Finding[]) => {
   return groups.some((g) => g.action === "fix" && proven(g).includes(true)) ? "A proven item goes in a ticket, not fix." : null;
 };
 const checkFit = (result: TicketResult) => (a: Fit) => (a.action === "accept" && result.status !== "pass" ? "Only a pass can be accepted." : null);
-// Several findings' tests concatenate, since each adds distinct files. The title names the fix, not the bug.
 const toTicket = (g: Group, items: Proven[], o: Options, base: string): Ticket => ({
   title: (items.length > 1 ? g.reason : items[0].fix).trim().split(/\n|(?<=\.)\s/)[0],
   task: [...(items.length > 1 ? [g.reason] : []), ...items.map((p) => `${where(p)} ${p.summary} Fix: ${p.fix}`), "", STALE].join("\n"),

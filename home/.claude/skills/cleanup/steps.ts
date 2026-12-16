@@ -1,10 +1,10 @@
 import type { AuthorStep, Git } from "./driver.ts";
-import { MARKED } from "./review.ts";
+import { CLEANUP_TEST } from "./review.ts";
 import { FOLD, SIMPLIFY } from "./prompts.ts";
 
 const marked = (git: Git) => {
   const gone = new Set(git("ls-files", "-z", "-d").split("\0"));
-  return git("ls-files", "-z", "-co", "--exclude-standard").split("\0").filter((f) => MARKED.test(f) && !gone.has(f));
+  return git("ls-files", "-z", "-co", "--exclude-standard").split("\0").filter((f) => CLEANUP_TEST.test(f) && !gone.has(f));
 };
 export const STEPS: AuthorStep[] = [
   { name: "Simplify the branch", when: "start", instructions: SIMPLIFY },
@@ -13,7 +13,7 @@ export const STEPS: AuthorStep[] = [
     when: "each pass",
     instructions: FOLD,
     needed: (git) => marked(git).length > 0,
-    verify: (git) => {
+    reject: (git) => {
       const m = marked(git);
       return m.length ? `Marked test files remain: ${m.join(", ")}` : null;
     },

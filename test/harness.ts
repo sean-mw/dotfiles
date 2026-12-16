@@ -7,14 +7,12 @@ Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_
 export const sh = (cmd: string, cwd = ".") => execSync(cmd, { cwd, encoding: "utf8" }).trim();
 export const tmp = (name: string) => mkdtempSync(resolve(tmpdir(), `${name}-`));
 
-// A new repo with one commit, made the cwd.
 export function repo(files: Record<string, string> = { "a.txt": "bug\n", "b.txt": "bug\n" }) {
   process.chdir(tmp("skeleton-repo"));
   for (const [f, body] of Object.entries(files)) writeFileSync(f, body);
   sh("git init -q -b main && git add -A && git commit -qm init");
   return process.cwd();
 }
-// Everything about the caller's checkout a module must leave alone.
 export const checkout = () => sh("git rev-parse HEAD && git status --porcelain --untracked-files=all && git diff && git worktree list");
 
 export type Case = [string, () => Promise<void>];

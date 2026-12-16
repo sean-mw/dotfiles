@@ -1,11 +1,9 @@
-// A ticket whose agent makes one scripted attempt, behind the real gate.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { under } from "../../home/.claude/skills/cleanup/driver.ts";
 import type { Ticket, TicketResult } from "../../home/.claude/skills/cleanup/ticket.ts";
 import { fakeSandbox } from "./sandbox.ts";
 
-// What the agent does: write files, stop with a proposal, or crash.
 export type AgentDoes = { files: Record<string, string>; concerns?: string[] } | { stop: string } | Error;
 
 export function fakeTicket(script: AgentDoes[], sb = fakeSandbox()) {

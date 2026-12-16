@@ -1,10 +1,8 @@
-// Real git and sh in throwaway worktrees, with ask scripted.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { GitError, type Sandbox } from "../../home/.claude/skills/cleanup/sandbox.ts";
 import { tmp } from "../harness.ts";
 
-// Each ask takes the next answer: a value, "timeout", or an Error to throw.
 export function fakeSandbox(answers: unknown[] = []): Sandbox {
   const git = (cwd: string, ...args: string[]) => {
     const r = spawnSync("git", args, { cwd, encoding: "utf8" });

@@ -1,4 +1,3 @@
-// Each suite takes a factory, so the same tests run against the fake now and the real module later.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Review } from "../home/.claude/skills/cleanup/review.ts";

@@ -1,9 +1,4 @@
-// state.json journals every result cleanup() got from git, sh, review,
-// runTicket and the author. Each CLI call reruns cleanup() from the top: a
-// recorded result stands in for its call, so only calls past the journal's end
-// touch the repo, and the run pauses where an answer is missing. This survives
-// the author's context being compacted and keeps cleanup() straight-line code,
-// at the cost of it having to stay deterministic.
+// Each CLI call reruns cleanup() from the top, replaying the results it journaled, so cleanup() must stay deterministic.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { z } from "zod";
@@ -56,14 +51,12 @@ export async function resume(s: State, live: Omit<Deps, "author">, answer?: unkn
   return need;
 }
 
-// One CLI call: start (with opts), next (nothing), or answer.
 export async function drive(dir: string, live: Omit<Deps, "author">, input: { start: Options } | { answer: unknown } | {}): Promise<Need> {
   const path = resolve(dir, "state.json");
   if ("start" in input === existsSync(path)) throw new Rejected("start needs a new DIR, and next and answer an existing one.");
   if ("start" in input) {
     mkdirSync(dir, { recursive: true });
-    // commit() adds everything, so a run inside the repo would commit its own state.
-    const real = realpathSync(dir), top = live.git("rev-parse", "--show-toplevel");
+    const real = realpathSync(dir), top = live.git(".", "rev-parse", "--show-toplevel");
     if ((real === top || real.startsWith(top + sep)) && !ignored(live.git, real)) throw new Rejected(`${dir} is inside the repo and not ignored.`);
   }
   const s: State = "start" in input ? { opts: input.start, journal: [] } : JSON.parse(readFileSync(path, "utf8"));
@@ -75,7 +68,7 @@ export async function drive(dir: string, live: Omit<Deps, "author">, input: { st
 
 const ignored = (git: Deps["git"], f: string) => {
   try {
-    return git("check-ignore", "-q", f), true;
+    return git(".", "check-ignore", "-q", f), true;
   } catch {
     return false;
   }

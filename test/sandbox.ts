@@ -1,4 +1,3 @@
-// Each suite takes a factory, so the same tests run against the fake now and the real module later.
 import { GitError, type Sandbox } from "../home/.claude/skills/cleanup/sandbox.ts";
 import { fakeSandbox } from "./fakes/sandbox.ts";
 import { assert, checkout, type Case, repo, run, sh, throws } from "./harness.ts";

@@ -1,9 +1,7 @@
-// Each suite takes a factory, so the same tests run against the fake now and the real module later.
 import type { RunTicket, Ticket } from "../home/.claude/skills/cleanup/ticket.ts";
 import { type AgentDoes, fakeTicket } from "./fakes/ticket.ts";
 import { assert, type Case, repo, run, sh, tmp } from "./harness.ts";
 
-// The repo has a.txt "bug". The test file checks a.txt says "fixed".
 const ticket = (t: Partial<Ticket> = {}): Ticket => ({
   title: "Fix a", task: "Make a.txt say fixed.", scope: ["a.txt"], check: "sh t.cleanup-1.sh", suite: "test ! -e broken",
   test: "diff --git a/t.cleanup-1.sh b/t.cleanup-1.sh\nnew file mode 100644\n--- /dev/null\n+++ b/t.cleanup-1.sh\n@@ -0,0 +1 @@\n+grep -q fixed a.txt\n",
