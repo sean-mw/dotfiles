@@ -6,7 +6,7 @@ export const BAR = {
   high: "Prove only a finding that does real harm, though rarer inputs count. Each test should drive the code through its real entry points. It may fabricate states, such as a faked crash mid-run or a planted lock file.",
 };
 export type Tier = keyof typeof BAR;
-// The worth-fixing rule, given to the author at every judgment. It is what makes runs converge.
+// Given to the author at every judgment. It is what makes runs converge.
 export const OWN = "You are the author and own fit and intent. A fix must cost less complexity than the harm it prevents, and fit the codebase cleanly, so never add tech debt or a special case to make a check pass. Fix the root of a problem: prefer one redesign that removes a class of issues to several point fixes. A change that alters behavior, an interface or a feature, or that has more than one reasonable answer, is an escalation.";
 // known.md keeps a drop's reason, so it must not lean on ids that mean nothing next pass.
 export const DROP = "A drop's reason stands alone: name what it duplicates by its summary, never by its id.";
@@ -28,7 +28,6 @@ export const FINDER = (o: { tier: Tier; base: string; mergeBase: string; known: 
 // list holds only provable findings: no design notes and nothing preexisting.
 export const PROVER = (o: { tier: Tier; base: string; list: string }) =>
   `A review of the diff from ${o.base} to HEAD reported these findings:\n${o.list}\n\nFor each finding a test can prove, add a failing test in a new file beside the project's tests, in their style, named the way they are plus a cleanup-N marker (test_stats_cleanup_1.py, stats.cleanup-1.test.ts). Touch no other file, even if the project's suite won't find the new one: the check runs it, and it's folded into the right test file later. ${BAR[o.tier]} Write no test for a finding no such test can prove, or one you find is wrong. Run each test and confirm it fails because of the defect, not for another reason. Commit each test on its own, with only its test files, using git -c commit.gpgsign=false commit --no-verify, and its check as the commit subject. Never change non-test code. Report the check for each finding you proved, by its number, and why you left each other finding unproven.`;
-// Descriptions for the finder's and prover's answer schemas.
 export const REVIEW_FIELDS = {
   findings: "Bugs. Empty if you found none.",
   design: "Design feedback. Empty if you have none.",
@@ -54,8 +53,7 @@ export const TICKET = "Make the check pass without editing it, and keep the suit
 // Tickets run one after another, so a task written at review can quote code an earlier ticket changed.
 export const STALE = "This was written at review, and earlier tickets may have changed the code since. Where a quote here differs from the code, trust the code and the test.";
 export const DENIED = "Outside the ticket: edit only files in scope, and run only the check and the suite.";
-// Descriptions for the ticket agent's reply schema.
-export const REPLY = {
+export const TICKET_FIELDS = {
   status: "stop: the clean change needs something outside scope, or the check looks wrong.",
   summary: "What you changed, or if you stopped, what should change instead.",
   concerns: "A better approach than the one the ticket asks for, if you see one.",

@@ -1,9 +1,9 @@
-// state.json journals every result the glue got from git, sh, review,
-// runTicket and the author. Each CLI call replays the glue from the top: a
-// recorded result stands in for its call, so only calls past the journal's
-// end touch the repo. The glue pauses where an answer is missing. This survives
-// the author's context being compacted and keeps the glue straight-line code,
-// at the cost of the glue having to stay deterministic.
+// state.json journals every result cleanup() got from git, sh, review,
+// runTicket and the author. Each CLI call reruns cleanup() from the top: a
+// recorded result stands in for its call, so only calls past the journal's end
+// touch the repo, and the run pauses where an answer is missing. This survives
+// the author's context being compacted and keeps cleanup() straight-line code,
+// at the cost of it having to stay deterministic.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { z } from "zod";

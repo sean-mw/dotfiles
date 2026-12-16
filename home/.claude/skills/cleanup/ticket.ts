@@ -1,6 +1,5 @@
 import type { Tier } from "./prompts.ts";
 
-// One fix for proven findings that share a cause, made by an agent in a fresh worktree and gated by their tests and the suite.
 export type Ticket = {
   title: string; // becomes the commit subject, so it names the fix
   task: string;

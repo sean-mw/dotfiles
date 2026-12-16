@@ -13,16 +13,14 @@ export type AuthorStep = {
   verify?: (git: Git) => string | null; // reason to reject, or null
 };
 export const under = (f: string, paths: string[] = []) => paths.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
-// The shape each answer must have, checked where it enters, so the glue can trust the types.
+// Each answer is checked against these where it enters, so the code past it can trust the types.
 export const ANSWER = {
-  // Sort: the author's one action per finding. ticket: proven findings with one cause, fixed in one ticket.
-  // fix: unproven findings the author fixes in the tree. escalate: the human decides. ids index the sort's items.
+  // ids index the sort's items.
   sort: z.object({ groups: z.array(z.object({
     action: z.enum(["ticket", "fix", "drop", "escalate"]),
     ids: z.array(z.number().int().nonnegative()),
     reason: z.string().describe("One line. fix: file:line  what changed, since it becomes the commit message. drop: why the harm doesn't justify a fix."),
   })) }),
-  // Fit: the author's read of a ticket's result.
   fit: z.object({
     action: z.enum(["accept", "retry", "drop", "escalate"]),
     reason: z.string().describe("One line."),
@@ -52,8 +50,8 @@ export type Options = {
   tier: Tier;
   passes: number; // a safety net, not how runs converge: that is deciding what's worth fixing
   base: string;
-  protected: string[]; // signed-off files no fix may edit
-  log: string; // review's log.jsonl, for escape tracking and cost comparisons
+  protected: string[]; // files no fix may edit
+  log: string; // review's log.jsonl
   setup?: string;
 };
 export type Deps = {
@@ -127,7 +125,7 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
     pass++;
     const before = git("rev-parse", "HEAD");
     let found;
-    // Fixes are new code, so every pass reviews all of base..HEAD. A fix never starts a nested run.
+    // Fixes are new code, so every pass reviews all of base..HEAD.
     try {
       found = await d.review({ tier: o.tier, known: [...known], base: o.base, log: o.log });
     } catch (e) {
@@ -136,7 +134,6 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
     }
     reviewed = before;
 
-    // Sort: each finding gets one action. The author's own fixes commit before any ticket runs.
     const reopened = <F extends Finding>(p: F): F => (p.reopens ? { ...p, reopens: { ...p.reopens, known: known.find((k) => k.id === p.reopens?.id)?.text } } : p);
     const items: Finding[] = [...found.proven, ...found.unproven].map(reopened);
     const { groups } = items.length ? await ask({ kind: "sort", items }, (a) => checkSort(a.groups, items)) : { groups: [] };
@@ -152,7 +149,6 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
       }
     }
 
-    // Tickets: one per group, so findings that share a cause get one fix with all their tests.
     for (const g of groups.filter((g) => g.action === "ticket")) {
       let ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
       if (ticket.scope.every(isProtected)) {
