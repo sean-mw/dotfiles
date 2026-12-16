@@ -1,4 +1,4 @@
-import type { z } from "zod@4.6.7";
+import type { z } from "zod";
 
 export class GitError extends Error {}
 /** Every call runs in the caller's checkout, the process cwd, unless given a cwd. */

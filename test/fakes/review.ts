@@ -1,7 +1,7 @@
 // A review whose reviewer says scripted things, behind the real proof checks.
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { MARKED, type Problem, type Review, type Unproven } from "../../home/.claude/skills/cleanup/review.ts";
+import { MARKED, type Problem, type Proven, type Review, type Unproven } from "../../home/.claude/skills/cleanup/review.ts";
 import { fakeSandbox } from "./sandbox.ts";
 
 // A claim the reviewer would prove with the given test file and check.
@@ -14,7 +14,7 @@ export function fakeReview(script: Said[], sb = fakeSandbox()) {
     calls.push(structuredClone(opts));
     const said = script.shift()!;
     if (said instanceof Error) throw said;
-    const proven = [];
+    const proven: Proven[] = [];
     const unproven = [...(said.unproven ?? [])];
     await sb.withWorktree("HEAD", async (dir) => {
       for (const { test, preexisting, ...c } of said.proven ?? []) {

@@ -1,1 +1,1 @@
-- Run the tests with `bun test/sandbox.ts && bun test/ticket.ts && bun test/review.ts && bun test/driver.ts`. That's the suite for /cleanup.
+- Run the suite with `bun run test`. It type-checks, then runs /cleanup's tests.

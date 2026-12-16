@@ -6,7 +6,7 @@
 // at the cost of the glue having to stay deterministic.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { z } from "zod@4.6.7";
+import { z } from "zod";
 import { ANSWER, cleanup, type Deps, msg, type Need, type Options, Rejected } from "./driver.ts";
 
 type Entry = { ok: unknown } | { err: string };
