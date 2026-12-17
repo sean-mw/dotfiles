@@ -81,6 +81,14 @@ await run([
     await rejects({ said: [{ unproven: [unproven(0)] }], opts: { suite: "test ! -e b.txt.bak" }, answer: (n) => (n.kind === "sort" ? (sh("touch b.txt.bak"), { groups: [{ action: "fix", ids: [0], reason: "b" }] }) : undefined) });
     await rejects({ said: [{ unproven: [unproven(0)] }], answer: (n) => (n.kind === "sort" ? { groups: [{ action: "fix", ids: [0], reason: "b" }] } : undefined) });
   }],
+  ["a finding that needs a protected path escalates, and no edit to one, even a rename, is committed", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }, {}], opts: { protected: ["a.txt"] } });
+    assert(!r.runTicket.calls.length && r.escalations[0].includes("protected") && r.converged, JSON.stringify(r));
+    for (const edit of ["echo x > b.txt", "git mv b.txt z.txt"]) {
+      const fixIt = (n: Need) => (n.kind === "sort" ? (sh(edit), { groups: [{ action: "fix", ids: [0], reason: "b" }] }) : undefined);
+      await rejects({ said: [{ unproven: [unproven(0)] }], opts: { protected: ["b.txt"] }, answer: fixIt });
+    }
+  }],
   ["steps run at start and each pass, and a step whose reject check fails is rejected", async () => {
     const r = await go({ said: [{ proven: [claim(1)] }, { proven: [claim(2, "b.txt")] }, {}], agent: [fix("a.txt"), fix("b.txt")] });
     assert(r.needs.join() === "start,sort,fit,each pass,sort,fit,each pass", r.needs.join());

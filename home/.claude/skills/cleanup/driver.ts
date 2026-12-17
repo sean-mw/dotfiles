@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Sandbox } from "../../lib/sandbox/sandbox.ts";
-import type { RunTicket, Ticket, TicketResult, Tier } from "../../lib/ticket/ticket.ts";
+import { type RunTicket, type Ticket, type TicketResult, type Tier, under } from "../../lib/ticket/ticket.ts";
 import { STALE } from "./prompts.ts";
 import type { Known, Problem, Proven, Review, Unproven } from "./review.ts";
 import { type AuthorStep, type Git, STEPS } from "./steps.ts";
@@ -39,6 +39,7 @@ export type Options = {
   tier: Tier;
   passes: number;
   base: string;
+  protected: string[];
   log: string;
   setup?: string;
 };
@@ -60,6 +61,7 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
   const remember = (text: string) => known.push({ id: `K${known.length + 1}`, text });
   const drop = (what: string, why: string) => remember(`${what} Dropped: ${why}`);
   const escalate = (what: string, why: string) => (escalations.push(`${what}: ${why}`), remember(`${what} Escalated: ${why}`));
+  const isProtected = (f: string) => under(f, o.protected);
   const ask = async <N extends Need>(need: N, check?: (a: Answer<N>) => string | null) => {
     const a = await d.author(need);
     const why = check?.(a);
@@ -73,6 +75,7 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
   const commit = (message: string) => {
     const files = changed();
     if (!files.length) return;
+    if (files.some(isProtected)) throw new Rejected(`Protected paths can't change: ${files.filter(isProtected).join(", ")}`);
     const suite = sh(o.suite);
     if (!suite.ok) throw new Rejected(`The suite fails, so nothing was committed:\n${suite.out}`);
     git("add", "-A");
@@ -132,6 +135,10 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
 
     for (const g of groups.filter((g) => g.action === "ticket")) {
       const ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
+      if (ticket.scope.every(isProtected)) {
+        escalate(ticket.title, `the fix needs protected ${ticket.scope.join(", ")}`);
+        continue;
+      }
       const a = await attempt(ticket);
       if (!a) continue;
       const { result, fit } = a;
@@ -170,6 +177,7 @@ const toTicket = (g: Group, items: Proven[], o: Options, base: string): Ticket =
   title: (items.length > 1 ? g.reason : items[0].fix).trim().split(/\n|(?<=\.)\s/)[0],
   task: [...(items.length > 1 ? [g.reason] : []), ...items.map((p) => `${where(p)} ${p.summary} Fix: ${p.fix}`), "", STALE].join("\n"),
   scope: [...new Set(items.map((p) => p.file))],
+  deny: o.protected,
   check: items.map((p) => `(${p.check})`).join(" && "),
   suite: o.suite,
   test: items.map((p) => p.test).join(""),

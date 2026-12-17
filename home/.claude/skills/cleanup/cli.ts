@@ -9,7 +9,7 @@ import { DONE, FIT, SORT } from "./prompts.ts";
 import { drive } from "./replay.ts";
 import { review } from "./review.ts";
 
-const USAGE = `usage: cli.ts start DIR --suite CMD [--base REF] [--tier normal|high] [--passes N] [--setup CMD]
+const USAGE = `usage: cli.ts start DIR --suite CMD [--base REF] [--tier normal|high] [--passes N] [--protected FILE] [--setup CMD]
        cli.ts next DIR
        cli.ts answer DIR <json | @file>`;
 
@@ -26,7 +26,8 @@ export async function main(args: string[], live: Omit<Deps, "author">, print: (s
     let input: Parameters<typeof drive>[2] = {};
     if (cmd === "start") {
       const { values } = parseArgs({ args: rest, options: {
-        suite: { type: "string" }, base: { type: "string" }, tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" }, setup: { type: "string" },
+        suite: { type: "string" }, base: { type: "string" }, tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" },
+        protected: { type: "string" }, setup: { type: "string" },
       } });
       const passes = Number(values.passes);
       if (!values.suite || !["normal", "high"].includes(values.tier) || !Number.isInteger(passes) || passes < 1) return print(USAGE), 2;
@@ -35,6 +36,7 @@ export async function main(args: string[], live: Omit<Deps, "author">, print: (s
       if (!ref) throw new Rejected("No --base and no default branch to start from.");
       input = { start: {
         suite: values.suite, tier: values.tier as Tier, passes, base: live.git(".", "rev-parse", "--verify", `${ref}^{commit}`),
+        protected: values.protected ? readFileSync(values.protected, "utf8").split("\n").filter(Boolean) : [],
         log: resolve(dir, "log.jsonl"), ...(values.setup && { setup: values.setup }),
       } };
     } else if (cmd === "answer") {
