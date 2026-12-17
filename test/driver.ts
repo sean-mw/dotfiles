@@ -73,7 +73,16 @@ await run([
     for (const groups of [[ticket], [{ ...ticket, ids: [0, 1] }], [ticket, drop, { ...drop, ids: [] }], [{ ...ticket, action: "fix" }, drop]])
       await rejects({ said: said(), answer: (n) => (n.kind === "sort" ? (groups[0].action === "fix" && sh("echo x > b.txt"), { groups }) : undefined) });
   }],
-  ["fit: a stop can't be accepted", async () => {
+  ["fit: a retry reruns once with its reason and scope, and a second retry drops a fail", async () => {
+    const answer = (n: Need) => (n.kind === "fit" ? { action: "retry", reason: "wrong layer", scope: ["a.txt", "b.txt"] } : undefined);
+    const r = await go({ said: [{ proven: [claim(1)] }], agent: [fix("b.txt"), fix("b.txt")], opts: { protected: ["c.txt"] }, answer });
+    const [, again] = r.runTicket.calls;
+    assert(r.runTicket.calls.length === 2 && again.task.includes("wrong layer") && again.scope.join() === "a.txt,b.txt" && again.deny?.join() === "c.txt", JSON.stringify(again));
+    assert(r.known[0].text.includes("Dropped: at fit") && !r.escalations.length && !r.fixed.length, JSON.stringify(r));
+  }],
+  ["fit: a stop can't be accepted, and a second retry escalates it", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }], agent: [{ stop: "p" }, { stop: "p" }], answer: (n) => (n.kind === "fit" ? { action: "retry", reason: "try b" } : undefined) });
+    assert(r.escalations.length === 1 && r.known[0].text.includes("Escalated"), JSON.stringify(r));
     await rejects({ said: [{ proven: [claim(1)] }], agent: [{ stop: "p" }] });
   }],
   ["sort: the author's fix commits only on a green suite", async () => {

@@ -12,8 +12,9 @@ export const ANSWER = {
     reason: z.string().describe("One line. fix: file:line  what changed, since it becomes the commit message. drop: why the harm doesn't justify a fix."),
   })) }),
   fit: z.object({
-    action: z.enum(["accept", "drop", "escalate"]),
+    action: z.enum(["accept", "retry", "drop", "escalate"]),
     reason: z.string().describe("One line."),
+    scope: z.array(z.string()).optional().describe("On retry, the rerun's scope, if the right fix needs files outside the ticket's. Protected paths stay denied."),
   }),
   step: z.object({}),
 };
@@ -136,12 +137,17 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
     }
 
     for (const g of groups.filter((g) => g.action === "ticket")) {
-      const ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
+      let ticket = toTicket(g, g.ids.map((i) => items[i] as Proven), o, git("rev-parse", "HEAD"));
       if (ticket.scope.every(isProtected)) {
         escalate(ticket.title, `the fix needs protected ${ticket.scope.join(", ")}`);
         continue;
       }
-      const a = await attempt(ticket);
+      let a = await attempt(ticket);
+      if (a?.fit.action === "retry") {
+        ticket = { ...ticket, task: `${ticket.task}\n\nAn earlier attempt was sent back: ${a.fit.reason}`, scope: a.fit.scope ?? ticket.scope };
+        a = await attempt(ticket);
+        if (a?.fit.action === "retry") a.fit = { ...a.fit, action: a.result.status === "stop" ? "escalate" : "drop" };
+      }
       if (!a) continue;
       const { result, fit } = a;
       if (fit.action === "accept" && result.status === "pass") {
