@@ -38,6 +38,13 @@ export const reviewContract = (make: (said: Said[]) => Review): Case[] => {
       await make([{ proven: [claim("t.cleanup-1.sh")] }])({ tier: "normal", known: [], base: "HEAD", log });
       assert(checkout() === before && existsSync(log) && readFileSync(log, "utf8").trim().split("\n").length === 1, checkout());
     }],
+    ["what review can't prove comes back unproven, and a problem older than the merge-base is marked preexisting", async () => {
+      repo();
+      const note = { file: "b.txt", line: 1, summary: "a design note", reason: "no test" };
+      const out = await make([{ proven: [claim("t.sh"), { ...claim("u.cleanup-2.sh"), preexisting: true }], unproven: [note] }])({ tier: "normal", known: [], base: "HEAD", log: resolve(tmp("log"), "l") });
+      const got = out.unproven.map((u) => `${u.summary}${u.preexisting ? " (preexisting)" : ""}`).sort().join();
+      assert(got === "a design note,bug via t.sh,bug via u.cleanup-2.sh (preexisting)", got);
+    }],
     ["a reviewer failure throws", async () => {
       repo();
       await throws(() => make([new Error("reviewer died")])({ tier: "normal", known: [], base: "HEAD", log: resolve(tmp("log"), "l") }));
