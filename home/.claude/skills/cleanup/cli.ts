@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
@@ -7,11 +7,16 @@ import { sandbox } from "../../lib/sandbox/sandbox.ts";
 import { runTicket, type Tier } from "../../lib/ticket/ticket.ts";
 import { DONE, FIT, SORT } from "./prompts.ts";
 import { drive } from "./replay.ts";
-import { review } from "./review.ts";
+import { type Known, review } from "./review.ts";
 
-const USAGE = `usage: cli.ts start DIR --suite CMD [--base REF] [--tier normal|high] [--passes N] [--protected FILE] [--setup CMD]
+const USAGE = `usage: cli.ts start DIR --suite CMD [--base REF] [--tier normal|high] [--passes N] [--protected FILE] [--known FILE] [--setup CMD]
        cli.ts next DIR
        cli.ts answer DIR <json | @file>`;
+
+const readKnown = (path: string): Known[] =>
+  existsSync(path) ? [...readFileSync(path, "utf8").matchAll(/^- (K\d+) (.*)$/gm)].map(([, id, text]) => ({ id, text })) : [];
+const writeKnown = (path: string, known: Known[]) =>
+  writeFileSync(path, known.map((k) => `- ${k.id} ${k.text.replace(/\s+/g, " ")}\n`).join(""));
 
 const show = (need: Need) => {
   if (need.kind === "done") return { ...need, instructions: DONE };
@@ -27,7 +32,7 @@ export async function main(args: string[], live: Omit<Deps, "author">, print: (s
     if (cmd === "start") {
       const { values } = parseArgs({ args: rest, options: {
         suite: { type: "string" }, base: { type: "string" }, tier: { type: "string", default: "normal" }, passes: { type: "string", default: "3" },
-        protected: { type: "string" }, setup: { type: "string" },
+        protected: { type: "string" }, known: { type: "string" }, setup: { type: "string" },
       } });
       const passes = Number(values.passes);
       if (!values.suite || !["normal", "high"].includes(values.tier) || !Number.isInteger(passes) || passes < 1) return print(USAGE), 2;
@@ -37,13 +42,14 @@ export async function main(args: string[], live: Omit<Deps, "author">, print: (s
       input = { start: {
         suite: values.suite, tier: values.tier as Tier, passes, base: live.git(".", "rev-parse", "--verify", `${ref}^{commit}`),
         protected: values.protected ? readFileSync(values.protected, "utf8").split("\n").filter(Boolean) : [],
-        log: resolve(dir, "log.jsonl"), ...(values.setup && { setup: values.setup }),
+        known: values.known ? readKnown(values.known) : [], log: resolve(dir, "log.jsonl"), ...(values.setup && { setup: values.setup }),
       } };
     } else if (cmd === "answer") {
       if (rest.length !== 1) return print(USAGE), 2;
       input = { answer: JSON.parse(rest[0].startsWith("@") ? readFileSync(rest[0].slice(1), "utf8") : rest[0]) };
     } else if (rest.length) return print(USAGE), 2;
     const need = await drive(dir, live, input);
+    if (need.kind === "done") writeKnown(resolve(dir, "known.md"), need.report.known);
     print(JSON.stringify(show(need), null, 2));
     return 0;
   } catch (e) {

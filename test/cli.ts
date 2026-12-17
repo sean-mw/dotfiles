@@ -18,7 +18,7 @@ function cli(said: Said[]) {
 }
 
 await run([
-  ["start, next and answer run a whole run", async () => {
+  ["start, next and answer run a whole run, and its known.md seeds the next run's review", async () => {
     repo();
     const first = cli([{ unproven: [note] }, {}]);
     const dir = resolve(tmp("run"), "new");
@@ -28,6 +28,14 @@ await run([
     assert(first.kind() === "sort" && JSON.parse(first.out.at(-1)!).answer_schema, first.out.at(-1));
     await first.call("answer", dir, JSON.stringify({ groups: [{ action: "drop", ids: [0], reason: "minor" }] }));
     assert(first.kind() === "done", first.out.at(-1));
+    const known = resolve(dir, "known.md");
+    assert(readFileSync(known, "utf8") === "- K1 b.txt:1 note 0 Dropped: minor\n", readFileSync(known, "utf8"));
+
+    const second = cli([{}]);
+    const again = resolve(tmp("run"), "new");
+    await second.call("start", again, "--suite", "true", "--base", "HEAD", "--known", known);
+    await second.call("answer", again, "{}");
+    assert(second.review.calls[0].known[0]?.id === "K1" && readFileSync(resolve(again, "known.md"), "utf8").startsWith("- K1 "), JSON.stringify(second.review.calls));
   }],
   ["a bad answer exits 1 and bad usage exits 2", async () => {
     repo();

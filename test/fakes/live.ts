@@ -17,4 +17,4 @@ export function live(s: { said: Said[]; agent?: AgentDoes[] }) {
   return { git: sb.git, sh: sb.sh, review: fakeReview(s.said), runTicket: fakeTicket(s.agent ?? []) };
 }
 export const options = (o: Partial<Options> = {}): Options =>
-  ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
+  ({ suite: "true", tier: "normal", passes: 3, base: sh("git rev-parse HEAD"), protected: [], known: [], log: resolve(tmp("log"), "log.jsonl"), ...o });
