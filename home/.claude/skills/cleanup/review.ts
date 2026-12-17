@@ -6,6 +6,7 @@ export type Problem = {
   file: string;
   line?: number;
   summary: string;
+  reopens?: { id: string; evidence: string; known?: string };
 };
 export type Proven = Problem & { fix: string; check: string; test: string };
 export type Unproven = Problem & { reason: string; preexisting?: boolean };
