@@ -120,7 +120,8 @@ export const cleanup = async (o: Options, d: Deps): Promise<Report> => {
     }
     lastReviewed = before;
 
-    const items: Finding[] = [...found.proven, ...found.unproven];
+    const reopened = <F extends Finding>(p: F): F => (p.reopens ? { ...p, reopens: { ...p.reopens, known: known.find((k) => k.id === p.reopens?.id)?.text } } : p);
+    const items: Finding[] = [...found.proven, ...found.unproven].map(reopened);
     const { groups } = items.length ? await ask({ kind: "sort", items }, (a) => checkSort(a.groups, items)) : { groups: [] };
     const fixes = groups.filter((g) => g.action === "fix");
     if (!fixes.length !== !changed().length) throw new Rejected("Edit the tree exactly when a group is fix.");

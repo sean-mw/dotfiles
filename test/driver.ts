@@ -52,6 +52,13 @@ await run([
     const r = await go({ said: [{ proven: [claim(1)], unproven: [unproven(0)] }, {}], agent: [fix("a.txt")], answer: (n) => (n.kind === "sort" ? { groups } : undefined) });
     assert(r.review.calls[1].known.map((k) => k.text).join() === "b.txt:1 note 0 Escalated: needs you", JSON.stringify(r.review.calls[1]));
   }],
+  ["a reopened item reaches sort with the text it was judged by", async () => {
+    const sorts: Need[] = [];
+    const again = { ...unproven(1), reopens: { id: "K1", evidence: "worse than judged" } };
+    await go({ said: [{ proven: [claim(1)], unproven: [unproven(0)] }, { unproven: [again] }], agent: [fix("a.txt")], answer: (n) => void (n.kind === "sort" && sorts.push(n)) });
+    const [item] = sorts[1].kind === "sort" ? sorts[1].items : [];
+    assert(item.reopens?.known === "b.txt:1 note 0 Dropped: worth it", JSON.stringify(item));
+  }],
   ["sort: findings that share a cause become one ticket with all their tests", async () => {
     const groups = [{ action: "ticket", ids: [1, 0], reason: "Fix the shared cause. Both come from it." }, { action: "drop", ids: [2], reason: "rare" }];
     const r = await go({ said: [{ proven: [claim(1), claim(2, "b.txt"), claim(3, "a.txt", 3)] }, {}], agent: [fix("a.txt", "b.txt")], answer: (n) => (n.kind === "sort" ? { groups } : undefined) });
