@@ -1,0 +1,94 @@
+import type { Need, Options, Report } from "../home/.claude/skills/cleanup/driver.ts";
+import { cleanup, Rejected } from "../home/.claude/skills/cleanup/driver.ts";
+import { claim, fix, live, options, unproven } from "./fakes/live.ts";
+import type { Said } from "./fakes/review.ts";
+import type { AgentDoes } from "./fakes/ticket.ts";
+import { assert, repo, run, sh, throws } from "./harness.ts";
+
+const FOLD = "Fold the cleanup tests into the suite";
+
+function author(answer: (need: any) => unknown, needs: string[]) {
+  return async (need: Need): Promise<any> => {
+    needs.push(need.kind === "step" ? need.step.when : need.kind);
+    const a = answer(need);
+    if (a !== undefined) return a;
+    if (need.kind === "sort") return { groups: need.items.map((x: object, i: number) => ({ action: "test" in x ? "ticket" : "drop", ids: [i], reason: "worth it" })) };
+    if (need.kind === "fit") return { action: "accept", reason: "fits" };
+    if (need.kind === "step" && need.step.name === FOLD) sh("for f in $(git ls-files | grep cleanup-); do git mv $f $(echo $f | sed 's/.cleanup-[0-9]*//'); done");
+    return {};
+  };
+}
+type Script = { said: Said[]; agent?: AgentDoes[]; opts?: Partial<Options>; answer?: (need: any) => unknown; cwd?: string };
+async function go(s: Script) {
+  repo();
+  if (s.cwd) sh(`mkdir -p ${s.cwd}`), process.chdir(s.cwd);
+  const needs: string[] = [];
+  const deps = live(s);
+  const report: Report = await cleanup(options(s.opts), { ...deps, author: author(s.answer ?? (() => undefined), needs) });
+  return { ...report, needs, review: deps.review, runTicket: deps.runTicket, log: sh("git log --format=%s").split("\n") };
+}
+const rejects = (s: Script) => throws(() => go(s), Rejected);
+
+await run([
+  ["converges when a pass changes nothing", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }, {}], agent: [fix("a.txt")] });
+    assert(r.converged && r.passes === 2 && r.fixed.join() === "fix a.txt" && !r.unreviewed.length, JSON.stringify(r));
+    assert(r.log.join() === `${FOLD},fix a.txt,init`, r.log.join());
+  }],
+  ["the cap stops the run and lists the last pass's commits as unreviewed", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }], agent: [fix("a.txt")], opts: { passes: 1 } });
+    assert(!r.converged && r.passes === 1 && r.unreviewed.join() === `${FOLD},fix a.txt`, JSON.stringify(r));
+  }],
+  ["a review crash leaves the earlier pass unreviewed", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }, new Error("died")], agent: [fix("a.txt")] });
+    assert(!r.converged && r.gaps.length === 1 && r.gaps[0].includes("died") && r.unreviewed.length === 2, JSON.stringify(r));
+  }],
+  ["a crashed ticket is escalated and the run doesn't converge", async () => {
+    const t = await go({ said: [{ proven: [claim(1)] }], agent: [new Error("agent died")] });
+    assert(!t.converged && t.gaps.length === 1 && t.passes === 1 && t.escalations[0].includes("agent died"), JSON.stringify(t));
+  }],
+  ["an escalated finding goes to review as known", async () => {
+    const groups = [{ action: "ticket", ids: [0], reason: "r" }, { action: "escalate", ids: [1], reason: "needs you" }];
+    const r = await go({ said: [{ proven: [claim(1)], unproven: [unproven(0)] }, {}], agent: [fix("a.txt")], answer: (n) => (n.kind === "sort" ? { groups } : undefined) });
+    assert(r.review.calls[1].known.map((k) => k.text).join() === "b.txt:1 note 0 Escalated: needs you", JSON.stringify(r.review.calls[1]));
+  }],
+  ["sort: findings that share a cause become one ticket with all their tests", async () => {
+    const groups = [{ action: "ticket", ids: [1, 0], reason: "Fix the shared cause. Both come from it." }, { action: "drop", ids: [2], reason: "rare" }];
+    const r = await go({ said: [{ proven: [claim(1), claim(2, "b.txt"), claim(3, "a.txt", 3)] }, {}], agent: [fix("a.txt", "b.txt")], answer: (n) => (n.kind === "sort" ? { groups } : undefined) });
+    const [t] = r.runTicket.calls;
+    assert(r.runTicket.calls.length === 1 && t.title === "Fix the shared cause." && t.scope.join() === "b.txt,a.txt", JSON.stringify(t));
+    assert(t.check === "(sh t2.cleanup-2.sh) && (sh t1.cleanup-1.sh)" && r.fixed.join() === "Fix the shared cause.", t.check);
+    assert(r.review.calls[1].known.map((k) => k.text).join() === "a.txt:3 bug 3 in a.txt Dropped: rare", JSON.stringify(r.known));
+  }],
+  ["sort: an answer that misplaces an id is rejected", async () => {
+    const said = () => [{ proven: [claim(1)], unproven: [unproven(0)] }];
+    const ticket = { action: "ticket", ids: [0], reason: "r" }, drop = { action: "drop", ids: [1], reason: "r" };
+    for (const groups of [[ticket], [{ ...ticket, ids: [0, 1] }], [ticket, drop, { ...drop, ids: [] }], [{ ...ticket, action: "fix" }, drop]])
+      await rejects({ said: said(), answer: (n) => (n.kind === "sort" ? (groups[0].action === "fix" && sh("echo x > b.txt"), { groups }) : undefined) });
+  }],
+  ["fit: a stop can't be accepted", async () => {
+    await rejects({ said: [{ proven: [claim(1)] }], agent: [{ stop: "p" }] });
+  }],
+  ["sort: the author's fix commits only on a green suite", async () => {
+    const answer = (n: Need) => {
+      if (n.kind !== "sort") return;
+      sh("echo tidy > b.txt");
+      return { groups: [{ action: "fix", ids: [0], reason: "b.txt:1 tidy" }, { action: "escalate", ids: [1], reason: "needs you" }, { action: "drop", ids: [2], reason: "minor" }] };
+    };
+    const r = await go({ said: [{ unproven: [unproven(0), unproven(1), unproven(2)] }, {}], answer });
+    assert(r.log[0] === "b.txt:1 tidy" && r.fixed.join() === "b.txt:1 tidy" && r.escalations.length === 1, JSON.stringify(r));
+    assert(r.known.length === 2 && r.known[1].text.startsWith("b.txt:1 note 2") && r.converged, JSON.stringify(r.known));
+    await rejects({ said: [{ unproven: [unproven(0)] }], opts: { suite: "test ! -e b.txt.bak" }, answer: (n) => (n.kind === "sort" ? (sh("touch b.txt.bak"), { groups: [{ action: "fix", ids: [0], reason: "b" }] }) : undefined) });
+    await rejects({ said: [{ unproven: [unproven(0)] }], answer: (n) => (n.kind === "sort" ? { groups: [{ action: "fix", ids: [0], reason: "b" }] } : undefined) });
+  }],
+  ["steps run at start and each pass, and a step whose reject check fails is rejected", async () => {
+    const r = await go({ said: [{ proven: [claim(1)] }, { proven: [claim(2, "b.txt")] }, {}], agent: [fix("a.txt"), fix("b.txt")] });
+    assert(r.needs.join() === "start,sort,fit,each pass,sort,fit,each pass", r.needs.join());
+    await rejects({ said: [{ proven: [claim(1)] }], agent: [fix("a.txt")], answer: (n) => (n.kind === "step" ? {} : undefined) });
+  }],
+  ["a run started in a subdirectory runs the suite and commits at the repo root", async () => {
+    const answer = (n: Need) => (n.kind === "sort" ? (sh("echo x > ../c.txt"), { groups: [{ action: "fix", ids: [0], reason: "c.txt:1 add" }] }) : undefined);
+    const r = await go({ said: [{ unproven: [unproven(0)] }, {}], opts: { suite: "test -e a.txt" }, answer, cwd: "sub" });
+    assert(r.log[0] === "c.txt:1 add" && r.converged, JSON.stringify(r));
+  }],
+]);
