@@ -20,16 +20,5 @@ bindkey -e
 
 PROMPT='%F{blue}%~%f %# '
 
-# Markdown
-md() {
-  [[ -f $1 ]] || { print -u2 "usage: md FILE"; return 2 }
-  local cmd='lua require("render-markdown").setup({ anti_conceal = { enabled = false } })'
-  if [[ -n $REX_BLOCK ]]; then
-    rex split -b "$REX_BLOCK" --split=right --label "${1:t}" -- nvim -R -c "$cmd" "${1:A}"
-  else
-    nvim -R -c "$cmd" "$1"
-  fi
-}
-
 # Machine-specific, untracked
 [[ -f ~/.zshrc.local ]] && source ~/.zshrc.local
