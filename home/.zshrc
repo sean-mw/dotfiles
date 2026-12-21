@@ -21,8 +21,8 @@ bindkey -e
 PROMPT='%F{blue}%~%f %# '
 
 # Markdown
-mdv() {
-  [[ -f $1 ]] || { print -u2 "usage: mdv FILE"; return 2 }
+md() {
+  [[ -f $1 ]] || { print -u2 "usage: md FILE"; return 2 }
   if [[ -n $REX_BLOCK ]]; then
     rex split -b "$REX_BLOCK" --split=right --label "${1:t}" -- glow -t "${1:A}"
   else
