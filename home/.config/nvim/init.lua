@@ -28,7 +28,7 @@ vim.api.nvim_create_autocmd("FileType", {
   callback = function() pcall(vim.treesitter.start) end,
 })
 
-require("render-markdown").setup({})
+require("render-markdown").setup({ anti_conceal = { enabled = false } })
 
 require("nvim-tree").setup({
   view = { width = { min = 30 }, relativenumber = true },
