@@ -6,6 +6,14 @@ vim.o.clipboard = "unnamedplus"
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
 
+vim.api.nvim_create_autocmd("PackChanged", {
+  callback = function(ev)
+    if ev.data.spec.name == "nvim-treesitter" and ev.data.kind == "update" then
+      vim.cmd("TSUpdate")
+    end
+  end,
+})
+
 vim.pack.add({
   "https://github.com/nvim-tree/nvim-web-devicons",
   "https://github.com/nvim-tree/nvim-tree.lua",
@@ -14,16 +22,10 @@ vim.pack.add({
   "https://github.com/MeanderingProgrammer/render-markdown.nvim",
 })
 
-vim.api.nvim_create_autocmd("PackChanged", {
-  callback = function(ev)
-    if ev.data.spec.name == "nvim-treesitter" and ev.data.kind == "update" then
-      vim.cmd("TSUpdate")
-    end
-  end,
-})
 require("nvim-treesitter").install({
   "bash", "css", "diff", "html", "javascript", "json", "lua", "python", "toml", "tsx", "typescript", "yaml",
 })
+
 vim.api.nvim_create_autocmd("FileType", {
   callback = function() pcall(vim.treesitter.start) end,
 })
