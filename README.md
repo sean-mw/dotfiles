@@ -28,6 +28,12 @@ in an untracked file in `~` that the shared config loads:
 
 Keep secrets out of them.
 
+## Linear
+
+Linear's MCP server is a Claude Code plugin in `home/.claude/skills/linear`, which
+loads on its own. Log in once per machine: run `/mcp` in a Claude Code session and
+pick `linear`.
+
 ## Phone
 
 Run `phone.sh` in a Rex terminal. It shows a QR to scan with Rex on the phone. On a new tailnet

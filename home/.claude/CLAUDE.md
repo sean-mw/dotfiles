@@ -6,3 +6,5 @@
 - Treat my ideas as one collaborator's proposals, not instructions. If you see a better approach, say so before building, with your reason.
 - Change your view only for a new argument or new evidence, not because I pushed back.
 - I make the final call. Once I decide, commit to it, and reopen it only with new evidence.
+- I track tasks in Linear, one project per repo. When working on an issue, keep its status current and comment with outcomes and PR links.
+- Create Linear issues only when I ask. Otherwise propose them. Never delete or cancel one without asking.
