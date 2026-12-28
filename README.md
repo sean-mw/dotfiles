@@ -30,8 +30,9 @@ Keep secrets out of them.
 
 ## Linear
 
-`install.sh` adds Linear's MCP server to Claude Code. Log in once per machine: run
-`/mcp` in a Claude Code session and pick `linear`.
+Linear's MCP server is a Claude Code plugin in `home/.claude/skills/linear`, which
+loads on its own. Log in once per machine: run `/mcp` in a Claude Code session and
+pick `linear`.
 
 ## Phone
 
