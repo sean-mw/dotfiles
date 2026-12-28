@@ -26,6 +26,7 @@ if ! git config --global --includes user.email >/dev/null; then
 fi
 
 command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
+claude mcp get linear >/dev/null 2>&1 || claude mcp add --scope user --transport http linear https://mcp.linear.app/mcp
 command -v playwright-cli >/dev/null || npm install -g @playwright/cli@latest
 playwright-cli install --skills --global
 if command -v rex >/dev/null; then rex skill setup; fi
