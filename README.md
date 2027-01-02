@@ -25,6 +25,7 @@ in an untracked file in `~` that the shared config loads:
 - `~/.zshrc.local`
 - `~/.gitconfig.local`, which also holds the git identity
 - `~/.Brewfile.local`
+- `~/.pa.local.md`, which tells `/pa` where its ideas, calendar and note live
 
 Keep secrets out of them.
 
